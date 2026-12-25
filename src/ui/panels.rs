@@ -202,6 +202,10 @@ pub fn toolbar(app: &mut App, ui: &mut Ui) {
         if tile(ui, "Mirror", "Mirror", "Repeat the selected feature as a mirror image", false).clicked() {
             app.add_pattern(|of| Kind::Mirror { of, axis: Axis::X, at: 0.0.into() });
         }
+        ui.separator();
+        if tile(ui, "Move", "Move", "Move, turn or scale a whole body", false).clicked() {
+            app.add_move();
+        }
     });
 }
 
@@ -562,7 +566,7 @@ fn feature(app: &mut App, ui: &mut Ui, id: u64) {
                 num(ui, v, "Across", x);
                 num(ui, v, "Up", y);
             }
-            Kind::Mesh { scale, .. } => num(ui, v, "Scale", scale),
+            Kind::Mesh { scale, .. } | Kind::Move { scale } => num(ui, v, "Scale", scale),
             Kind::Round { edges, r } => {
                 num(ui, v, "Radius", r);
                 info(ui, "Edges", edges.len().to_string());
@@ -608,7 +612,7 @@ fn feature(app: &mut App, ui: &mut Ui, id: u64) {
             }
         }
         let bodies: Vec<u64> = app.builder.bodies_before(&app.doc, id).iter().map(|b| b.id).collect();
-        let used = (f.kind.is_shape() && f.kind.source().is_none() && f.op != Op::New) || matches!(f.kind, Kind::Shell { .. });
+        let used = (f.kind.is_shape() && f.kind.source().is_none() && f.op != Op::New) || matches!(f.kind, Kind::Shell { .. } | Kind::Move { .. });
         if used && (bodies.len() > 1 || f.body.is_some()) {
             let name = |b: Option<u64>| b.map_or("All bodies".into(), |b| app.doc.get(b).map_or("(gone)".into(), |f| f.name.clone()));
             row(ui, "Body", |ui| {

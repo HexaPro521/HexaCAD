@@ -437,6 +437,19 @@ impl App {
         }
         self.add(Kind::Shell { open, wall: 2.0.into() });
     }
+    /// Moves the body of the chosen face or feature, or all of them.
+    pub fn add_move(&mut self) {
+        if self.shown.is_empty() {
+            return self.say("There is no body to move yet.");
+        }
+        let by_face = self.faces.first().and_then(|f| self.shown.iter().find(|s| s.body.solid.face.contains(f)));
+        let by_name = self.feature.and_then(|f| self.shown.iter().find(|s| s.body.id == f));
+        let body = by_face.or(by_name).map(|s| s.body.id);
+        let id = self.add(Kind::Move { scale: 1.0.into() });
+        if let Some(f) = self.doc.get_mut(id) {
+            f.body = body;
+        }
+    }
     /// The feature that a pattern would repeat.
     pub fn repeatable(&self) -> Option<u64> {
         self.feature.filter(|f| self.doc.get(*f).is_some_and(|f| f.kind.is_shape()))

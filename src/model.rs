@@ -116,6 +116,8 @@ pub enum Kind {
     Row { of: u64, step: [Num; 3], n: Num },
     Circle { of: u64, axis: Axis, center: [Num; 3], angle: Num, n: Num },
     Mirror { of: u64, axis: Axis, at: Num },
+    /// Moves, turns and scales bodies as they are at this place in the list, around their middle.
+    Move { scale: Num },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -163,15 +165,16 @@ impl Kind {
             Kind::Row { .. } => "Row",
             Kind::Circle { .. } => "Circle pattern",
             Kind::Mirror { .. } => "Mirror",
+            Kind::Move { .. } => "Move",
         }
     }
     /// Whether the feature has a position and a rotation of its own.
     pub fn placed(&self) -> bool {
-        matches!(self, Kind::Box { .. } | Kind::Cylinder { .. } | Kind::Sphere { .. } | Kind::Ring { .. } | Kind::Mesh { .. })
+        matches!(self, Kind::Box { .. } | Kind::Cylinder { .. } | Kind::Sphere { .. } | Kind::Ring { .. } | Kind::Mesh { .. } | Kind::Move { .. })
     }
     /// Whether it makes a shape that is joined or cut, and that patterns can repeat.
     pub fn is_shape(&self) -> bool {
-        !matches!(self, Kind::Round { .. } | Kind::Chamfer { .. } | Kind::Shell { .. })
+        !matches!(self, Kind::Round { .. } | Kind::Chamfer { .. } | Kind::Shell { .. } | Kind::Move { .. })
     }
     pub fn source(&self) -> Option<u64> {
         match self {
@@ -456,6 +459,22 @@ impl State {
                 }
                 return if done { Ok(()) } else { Err("there is no body to hollow out".into()) };
             }
+            Kind::Move { scale } => {
+                let k = positive(scale, v, "scale")?;
+                let at = |n: &[Num; 3]| -> Result<DVec3, String> { Ok(DVec3::new(n[0].get(v)?, n[1].get(v)?, n[2].get(v)?)) };
+                let to = Frame::placed(at(&f.at)?, at(&f.turn)?);
+                let mut meant: Vec<&mut Body> = self.bodies.iter_mut().filter(|b| f.body.is_none_or(|i| i == b.id)).collect();
+                let (lo, hi) = meant
+                    .iter()
+                    .filter_map(|b| b.solid.bounds())
+                    .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+                    .ok_or("there is no body to move")?;
+                let mid = (lo + hi) / 2.0;
+                for b in &mut meant {
+                    b.solid = Arc::new((*b.solid).clone().moved(|p| mid + to.out((p - mid) * k)));
+                }
+                return Ok(());
+            }
             _ => {}
         }
         let shapes = self.shapes(f, d, v)?;
@@ -649,7 +668,7 @@ impl State {
                 let (n, at) = (axis.dir(), named(at.get(v), "position")?);
                 copies(*of, 2, &|_, p| p - n * (2.0 * (p.dot(n) - at)), true)
             }
-            Kind::Round { .. } | Kind::Chamfer { .. } | Kind::Shell { .. } => unreachable!("these change bodies"),
+            Kind::Round { .. } | Kind::Chamfer { .. } | Kind::Shell { .. } | Kind::Move { .. } => unreachable!("these change bodies"),
         }
     }
 
@@ -873,6 +892,32 @@ mod tests {
             let cut = 8000.0 - volume(&d);
             near(cut, want);
         }
+    }
+
+    #[test]
+    fn bodies_can_be_moved_turned_and_scaled() {
+        let mut d = Document::default();
+        let a = d.add(Kind::Box { size: nums([20.0, 10.0, 10.0]), round: 0.0.into() });
+        let b = d.add(Kind::cube());
+        let f = d.get_mut(b).unwrap();
+        (f.op, f.at[0]) = (Op::New, 50.0.into());
+        let was: Vec<_> = build(&d).bodies().iter().map(|b| b.solid.bounds().unwrap()).collect();
+        let m = d.add(Kind::Move { scale: 2.0.into() });
+        let f = d.get_mut(m).unwrap();
+        (f.body, f.at, f.turn) = (Some(a), nums([0.0, 0.0, 7.0]), nums([0.0, 0.0, 90.0]));
+        let now: Vec<_> = build(&d).bodies().iter().map(|b| b.solid.bounds().unwrap()).collect();
+        assert_eq!(was[1], now[1]);
+        let size = now[0].1 - now[0].0;
+        assert!((size - DVec3::new(20.0, 40.0, 20.0)).length() < 1e-6, "{size}");
+        let step = (now[0].0 + now[0].1 - was[0].0 - was[0].1) / 2.0;
+        assert!((step - DVec3::new(0.0, 0.0, 7.0)).length() < 1e-6, "{step}");
+        assert!(closed(&build(&d).bodies()[0].solid));
+        // Its faces keep their names, so a hole still finds its place.
+        let h = d.add(drill(face_id(a, 0, 1)));
+        d.get_mut(h).unwrap().op = Op::Cut;
+        assert_eq!(build(&d).errors().len(), 0);
+        d.get_mut(m).unwrap().kind = Kind::Move { scale: 0.0.into() };
+        assert_eq!(build(&d).errors().len(), 1);
     }
 
     /// Every edge has exactly one triangle on each side.

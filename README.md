@@ -16,7 +16,7 @@ The program is `target/release/hexacad.exe`. The website is built with `web/buil
 - **Sketches**: rectangles, circles, polygons, slots and lines with rounded corners, on a plane or on a flat face.
   Extrude them, also through everything, or revolve them. A shape drawn inside another one becomes a hole.
 - **Changes**: holes for screws (plain, cylinder head, countersunk), fillets, chamfers, shells, rows, circles, mirrors.
-- **Bodies**: join, cut, keep the overlap, or start a new body with its own colour.
+- **Bodies**: join, cut, keep the overlap, or start a new body with its own colour. Move, turn and scale whole bodies.
 - **Parameters**: give a size a name and use it in any field, such as `width / 2 - 3`. Units: mm, cm, m, in.
 - **History**: every feature stays in the list and can be edited, switched off, moved or deleted. Holes, sketches and
   fillets follow their face or edge when sizes change.
