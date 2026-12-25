@@ -1,0 +1,291 @@
+//! Uses the real program off-screen: with the mouse, the keys and the fields.
+//! Pictures are left in target/tmp/shots.
+
+use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, vec2};
+use egui_kittest::{Harness, kittest::Queryable};
+use hexacad::expr::Num;
+use hexacad::geom::DVec3;
+use hexacad::model::*;
+use hexacad::ui::{Gui, app::App, dialogs::Dialog};
+use std::f64::consts::PI;
+use std::path::Path;
+
+type H = Harness<'static, Gui>;
+
+fn start() -> H {
+    let mut h = Harness::builder().with_step_dt(0.05).with_size(vec2(1280.0, 800.0)).wgpu().build_eframe(|cc| {
+        let mut app = App::new(None);
+        app.settings.motion = Some(false);
+        Gui::new(cc, app)
+    });
+    h.run_steps(4);
+    h
+}
+fn shot(h: &mut H, name: &str) {
+    let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join("shots");
+    std::fs::create_dir_all(&d).unwrap();
+    h.render().unwrap().save(d.join(format!("{name}.png"))).unwrap();
+}
+fn app(h: &mut H) -> &mut App {
+    &mut h.state_mut().app
+}
+fn press(h: &mut H, name: &str) {
+    h.get_by_label(name).click();
+    h.run_steps(3);
+}
+fn key(h: &mut H, m: Modifiers, k: Key) {
+    h.key_press_modifiers(m, k);
+    h.run_steps(3);
+}
+fn volume(h: &mut H) -> f64 {
+    let a = app(h);
+    assert_eq!(a.builder.errors(), &[]);
+    a.shown.iter().map(|s| s.body.solid.volume()).sum()
+}
+fn near(a: f64, b: f64) {
+    assert!((a - b).abs() <= 0.01 * b.abs(), "{a} is not {b}");
+}
+/// The area of the 3D view.
+fn view(h: &H) -> Rect {
+    h.ctx.read_response(eframe::egui::Id::unique("view")).unwrap().rect
+}
+/// Where a point of the model is on the screen.
+fn at(h: &mut H, p: [f64; 3]) -> Pos2 {
+    let r = view(h);
+    app(h).cam.project(DVec3::from_array(p), r).unwrap()
+}
+fn button(h: &mut H, p: Pos2, down: bool, m: Modifiers) {
+    h.event_modifiers(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: down, modifiers: m }, m);
+    h.run_steps(1);
+}
+fn click(h: &mut H, p: Pos2, m: Modifiers) {
+    h.event(Event::PointerMoved(p));
+    h.run_steps(1);
+    button(h, p, true, m);
+    button(h, p, false, m);
+    // Two clicks in a row must not count as a double click.
+    h.run_steps(12);
+}
+fn drag(h: &mut H, a: Pos2, b: Pos2) {
+    h.event(Event::PointerMoved(a));
+    h.run_steps(1);
+    button(h, a, true, Modifiers::NONE);
+    for i in 1..=5 {
+        h.event(Event::PointerMoved(a + (b - a) * i as f32 / 5.0));
+        h.run_steps(1);
+    }
+    button(h, b, false, Modifiers::NONE);
+    h.run_steps(12);
+}
+fn write(h: &mut H, field: &str, text: &str) {
+    h.get_by_label(field).click();
+    h.run_steps(2);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.event(Event::Text(text.into()));
+    h.run_steps(3);
+}
+
+#[test]
+fn a_block_with_a_hole_and_a_fillet() {
+    let mut h = start();
+    shot(&mut h, "start");
+    h.get_all_by_label("Box").next().unwrap().click();
+    h.run_steps(4);
+    near(volume(&mut h), 8000.0);
+    write(&mut h, "Width (X)", "40");
+    near(volume(&mut h), 16000.0);
+    assert!(app(&mut h).dirty());
+
+    // Click the top, then make a hole there.
+    app(&mut h).fit = true;
+    h.run_steps(3);
+    let p = at(&mut h, [10.0, 3.0, 20.0]);
+    click(&mut h, p, Modifiers::NONE);
+    assert_eq!(app(&mut h).faces.len(), 1);
+    shot(&mut h, "face");
+    press(&mut h, "Hole");
+    near(volume(&mut h), 16000.0 - PI * 6.25 * 20.0);
+    let hole = app(&mut h).doc.features[1].kind.clone();
+    assert!(matches!(hole, Kind::Hole { x, y, .. } if x == 10.0.into() && y == 3.0.into()));
+    // Pull it along X.
+    let a = at(&mut h, [10.0, 3.0, 20.0]);
+    let dir = (at(&mut h, [11.0, 3.0, 20.0]) - a).normalized();
+    let to = at(&mut h, [15.0, 3.0, 20.0]) - a;
+    drag(&mut h, a + dir * 40.0, a + dir * 40.0 + to);
+    let hole = app(&mut h).doc.features[1].kind.clone();
+    assert!(matches!(&hole, Kind::Hole { x, .. } if *x == 15.0.into()), "{hole:?}");
+    shot(&mut h, "hole");
+
+    // Two edges, with Shift.
+    let before = volume(&mut h);
+    let (p, q) = (at(&mut h, [-5.0, -10.0, 20.0]), at(&mut h, [20.0, 2.0, 20.0]));
+    click(&mut h, p, Modifiers::NONE);
+    click(&mut h, q, Modifiers::SHIFT);
+    assert_eq!(app(&mut h).edges.len(), 2);
+    key(&mut h, Modifiers::NONE, Key::R);
+    let cut = (before - volume(&mut h)) / ((1.0 - PI / 4.0) * 4.0 * 59.0);
+    assert!((0.97..1.03).contains(&cut), "{cut}");
+    shot(&mut h, "fillet");
+
+    // One step back for each thing done, and forward again.
+    let end = volume(&mut h);
+    key(&mut h, Modifiers::COMMAND, Key::Z);
+    near(volume(&mut h), before);
+    for _ in 0..4 {
+        key(&mut h, Modifiers::COMMAND, Key::Z);
+    }
+    assert!(app(&mut h).doc.features.is_empty() && !app(&mut h).can_undo() && !app(&mut h).dirty());
+    for _ in 0..5 {
+        key(&mut h, Modifiers::COMMAND, Key::Y);
+    }
+    near(volume(&mut h), end);
+}
+
+#[test]
+fn a_sketch_is_drawn_and_extruded() {
+    let mut h = start();
+    press(&mut h, "Sketch from above");
+    let (a, b) = (at(&mut h, [-20.0, -10.0, 0.0]), at(&mut h, [20.0, 10.0, 0.0]));
+    drag(&mut h, a, b);
+    h.get_all_by_label("Circle").next().unwrap().click();
+    h.run_steps(2);
+    let (a, b) = (at(&mut h, [10.0, 0.0, 0.0]), at(&mut h, [14.0, 0.0, 0.0]));
+    drag(&mut h, a, b);
+    // A triangle with lines.
+    press(&mut h, "Lines");
+    for p in [[-15.0, -5.0, 0.0], [-5.0, -5.0, 0.0], [-10.0, 5.0, 0.0], [-15.0, -5.0, 0.0]] {
+        let p = at(&mut h, p);
+        click(&mut h, p, Modifiers::NONE);
+    }
+    shot(&mut h, "sketch");
+    let shapes = app(&mut h).doc.features[0].kind.sketch().unwrap().1.clone();
+    assert_eq!(shapes.iter().map(|s| s.hole).collect::<Vec<_>>(), [false, true, true]);
+    assert_eq!(shapes[0].form, Form::Rect { x: 0.0.into(), y: 0.0.into(), w: 40.0.into(), h: 20.0.into(), round: 0.0.into() });
+    // Move the circle, then change it by its grip.
+    press(&mut h, "Select");
+    let (a, b) = (at(&mut h, [10.0, 1.0, 0.0]), at(&mut h, [12.0, 1.0, 0.0]));
+    drag(&mut h, a, b);
+    let (a, b) = (at(&mut h, [16.0, 0.0, 0.0]), at(&mut h, [15.0, 0.0, 0.0]));
+    drag(&mut h, a, b);
+    let c = app(&mut h).doc.features[0].kind.sketch().unwrap().1[1].form.clone();
+    assert_eq!(c, Form::Circle { x: 12.0.into(), y: 0.0.into(), d: 6.0.into() });
+    press(&mut h, "Finish sketch");
+    let area = 800.0 - PI * 9.0 - 50.0;
+    near(volume(&mut h), area * 10.0);
+    shot(&mut h, "extrude");
+    // Pull the depth.
+    let p = at(&mut h, [0.0, 0.0, 10.0]);
+    let q = at(&mut h, [0.0, 0.0, 25.0]);
+    let grab = (q - p).normalized() * 40.0;
+    drag(&mut h, p + grab, q + grab);
+    near(volume(&mut h), area * 25.0);
+    // An empty sketch leaves nothing behind.
+    app(&mut h).deselect();
+    app(&mut h).add_sketch(Plane::Front(0.0.into()), true);
+    h.run_steps(3);
+    press(&mut h, "Finish sketch");
+    assert_eq!(app(&mut h).doc.features.len(), 1);
+}
+
+#[test]
+fn parameters_drive_the_model() {
+    let mut h = start();
+    press(&mut h, "Add parameter");
+    write(&mut h, "Name 1", "wide");
+    write(&mut h, "Value 1", "30");
+    h.get_all_by_label("Box").next().unwrap().click();
+    h.run_steps(3);
+    write(&mut h, "Width (X)", "wide * 2");
+    near(volume(&mut h), 60.0 * 400.0);
+    write(&mut h, "Value 1", "10");
+    near(volume(&mut h), 20.0 * 400.0);
+    // A mistake keeps the program usable and is shown.
+    write(&mut h, "Width (X)", "wide *");
+    assert_eq!(app(&mut h).builder.errors().len(), 1);
+    shot(&mut h, "error");
+    // The cursor is still in the field.
+    h.event(Event::Text(" 3".into()));
+    h.run_steps(3);
+    near(volume(&mut h), 30.0 * 400.0);
+    write(&mut h, "Width (X)", "wide * 3");
+    near(volume(&mut h), 30.0 * 400.0);
+    // All typing in one field is one step.
+    key(&mut h, Modifiers::NONE, Key::Tab);
+    app(&mut h).undo(true);
+    h.run_steps(2);
+    near(volume(&mut h), 20.0 * 400.0);
+}
+
+#[test]
+fn files_are_saved_opened_and_guarded() {
+    let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join("files");
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let file = d.join("part.hexacad");
+    let mut h = start();
+    h.get_all_by_label("Cylinder").next().unwrap().click();
+    h.run_steps(3);
+    let v = volume(&mut h);
+    assert!(app(&mut h).save_to(&file) && !app(&mut h).dirty());
+    write(&mut h, "Height", "50");
+    app(&mut h).guard(hexacad::ui::app::Next::New);
+    h.run_steps(3);
+    shot(&mut h, "unsaved");
+    press(&mut h, "Don't save");
+    assert!(app(&mut h).doc.features.is_empty());
+    app(&mut h).open(&file);
+    h.run_steps(3);
+    near(volume(&mut h), v);
+    // A mesh from another program joins as a body of its own.
+    let stl = d.join("other.stl");
+    let bodies: Vec<Body> = app(&mut h).shown.iter().map(|s| s.body.clone()).collect();
+    std::fs::write(&stl, hexacad::io::export("stl", &bodies).unwrap()).unwrap();
+    app(&mut h).arrive(&stl, true);
+    h.run_steps(3);
+    assert_eq!(app(&mut h).shown.len(), 2);
+    app(&mut h).arrive(Path::new("missing.hexacad"), false);
+    assert!(matches!(app(&mut h).dialog, Dialog::Message(_)));
+}
+
+#[test]
+fn a_whole_part_in_both_themes() {
+    let mut h = start();
+    let a = app(&mut h);
+    let base = a.doc.add(Kind::Box { size: [80.0.into(), 60.0.into(), 8.0.into()], round: 8.0.into() });
+    let top = hexacad::geom::face_id(base, 0, 1);
+    let hole = a.doc.add(Kind::Hole { face: top, x: 32.0.into(), y: 22.0.into(), d: 5.0.into(), depth: 8.0.into(), through: true, head: Head::Bore, head_d: 9.0.into(), head_depth: 4.0.into() });
+    a.doc.get_mut(hole).unwrap().op = Op::Cut;
+    let zero = || Num::from(0.0);
+    let m = a.doc.add(Kind::Mirror { of: hole, axis: Axis::X, at: zero() });
+    a.doc.add(Kind::Mirror { of: hole, axis: Axis::Y, at: zero() });
+    a.doc.add(Kind::Mirror { of: m, axis: Axis::Y, at: zero() });
+    let c = a.doc.add(Kind::Cylinder { d: 34.0.into(), top: Num::default(), h: 30.0.into() });
+    a.doc.get_mut(c).unwrap().at[2] = 8.0.into();
+    let bore = a.doc.add(Kind::Cylinder { d: 22.0.into(), top: Num::default(), h: 60.0.into() });
+    let f = a.doc.get_mut(bore).unwrap();
+    (f.op, f.at[2]) = (Op::Cut, Num::from(-5.0));
+    a.build();
+    let edge = |a: &App, z: f64, d: f64| {
+        let s = &a.shown[0];
+        s.edges.iter().find(|e| e.circle(&s.body.solid).is_some_and(|x| (x - d).abs() < 0.1) && (s.body.solid.pos[e.pts[0] as usize].z - z).abs() < 0.01).map(|e| hexacad::ui::app::edge_ref(e, &s.body.solid)).unwrap()
+    };
+    let (foot, rim) = (edge(a, 8.0, 34.0), edge(a, 38.0, 34.0));
+    a.doc.add(Kind::Round { edges: vec![foot], r: 4.0.into() });
+    a.doc.add(Kind::Chamfer { edges: vec![rim], d: 1.5.into() });
+    a.fit = true;
+    h.run_steps(4);
+    assert!(volume(&mut h) > 0.0);
+    shot(&mut h, "part");
+    app(&mut h).settings.dark = Some(false);
+    app(&mut h).settings.perspective = true;
+    app(&mut h).select(base);
+    h.run_steps(4);
+    shot(&mut h, "part-light");
+    key(&mut h, Modifiers::NONE, Key::F1);
+    shot(&mut h, "help");
+    // The smallest window.
+    h.set_size(vec2(760.0, 480.0));
+    app(&mut h).dialog = Dialog::None;
+    h.run_steps(4);
+    shot(&mut h, "small");
+}

@@ -1,0 +1,44 @@
+# HexaCAD
+
+A 3D modelling program for Windows and the browser, written in Rust. Models are built from features whose sizes
+can be changed at any time.
+
+## Build and run
+
+    cargo run --release
+    cargo run --release -- "C:\path\to\part.hexacad"
+
+The program is `target/release/hexacad.exe`. The website is built with `web/build.sh` into `dist/web`.
+
+## What it does
+
+- **Solids**: box, cylinder, cone, sphere, ring.
+- **Sketches**: rectangles, circles, polygons, slots and lines with rounded corners, on a plane or on a flat face.
+  Extrude them, also through everything, or revolve them. A shape drawn inside another one becomes a hole.
+- **Changes**: holes for screws (plain, cylinder head, countersunk), fillets, chamfers, shells, rows, circles, mirrors.
+- **Bodies**: join, cut, keep the overlap, or start a new body with its own colour.
+- **Parameters**: give a size a name and use it in any field, such as `width / 2 - 3`. Units: mm, cm, m, in.
+- **History**: every feature stays in the list and can be edited, switched off, moved or deleted. Holes, sketches and
+  fillets follow their face or edge when sizes change.
+- **Files**: its own `.hexacad`. Imports closed STL and OBJ meshes. Exports STL, 3MF and OBJ.
+- **Safety**: undo for 300 steps, unsaved work is stored every 30 seconds and offered after a crash.
+
+Press F1 for the mouse and keys.
+
+## Limits
+
+- Curves are made of short straight pieces, at most 0.02 mm away from the true curve for usual sizes (circles have at
+  most 256 pieces).
+- No STEP or IGES files, no drawings, no assemblies with joints.
+- Sketches use sizes and positions, not constraints such as "parallel" or "touching".
+- Where fillets meet at a corner, they form a sharp line there and not a ball.
+
+## Tests
+
+    cargo test
+
+The UI tests leave pictures in `target\tmp\shots`.
+
+## Credits
+
+Solids are combined with [boolmesh](https://crates.io/crates/boolmesh), used unchanged under the Mozilla Public License 2.0.
