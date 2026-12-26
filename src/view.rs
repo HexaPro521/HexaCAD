@@ -135,14 +135,19 @@ impl Line {
 }
 
 const SHADER: &str = "
-struct View { m: mat4x4f, target_: vec4f, right: vec4f, up: vec4f, back: vec4f, size: vec4f }
+struct View { m: mat4x4f, target_: vec4f, right: vec4f, up: vec4f, back: vec4f, size: vec4f, cut: vec4f }
 @group(0) @binding(0) var<uniform> u: View;
-struct Out { @builtin(position) at: vec4f, @location(0) color: vec4f, @location(1) normal: vec3f }
+struct Out { @builtin(position) at: vec4f, @location(0) color: vec4f, @location(1) normal: vec3f, @location(2) world: vec3f }
+// Beyond the plane of the section, nothing is drawn.
+fn gone(p: vec3f) -> bool { return dot(p, u.cut.xyz) > u.cut.w; }
 fn place(p: vec3f) -> vec4f { return u.m * vec4f(p - u.target_.xyz, 1.0); }
 @vertex fn solid(@location(0) at: vec3f, @location(1) normal: vec3f, @location(2) color: vec4f) -> Out {
-    return Out(place(at), color, vec3f(dot(normal, u.right.xyz), dot(normal, u.up.xyz), dot(normal, u.back.xyz)));
+    return Out(place(at), color, vec3f(dot(normal, u.right.xyz), dot(normal, u.up.xyz), dot(normal, u.back.xyz)), at - u.target_.xyz);
 }
-@fragment fn shade(i: Out) -> @location(0) vec4f {
+@fragment fn shade(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+    if gone(i.world) { discard; }
+    // Seen through the cut, the inside of a body looks like solid, flat material.
+    if !front && any(u.cut.xyz != vec3f(0.0)) { return vec4f(mix(i.color.rgb, vec3f(1.0, 0.45, 0.3), 0.55) * 0.8, 1.0); }
     let n = normalize(i.normal);
     let light = 0.30 + 0.48 * max(dot(n, vec3f(-0.35, 0.62, 0.70)), 0.0) + 0.26 * max(n.z, 0.0);
     return vec4f(min(i.color.rgb * light, vec3f(1.0)), 1.0);
@@ -159,11 +164,15 @@ fn place(p: vec3f) -> vec4f { return u.m * vec4f(p - u.target_.xyz, 1.0); }
     let side = select(-1.0, 1.0, i == 1u || i == 3u || i == 5u);
     let second = i == 2u || i == 4u || i == 5u;
     var o = p;
-    if second { o = q; }
+    var at = a;
+    if second { o = q; at = b; }
     o = vec4f(o.xy + vec2f(-d.y, d.x) * side * width / u.size.xy * o.w, o.z - u.size.z * o.w, o.w);
-    return Out(o, color, vec3f(0.0));
+    return Out(o, color, vec3f(0.0), at - u.target_.xyz);
 }
-@fragment fn plain(i: Out) -> @location(0) vec4f { return vec4f(i.color.rgb * i.color.a, i.color.a); }
+@fragment fn plain(i: Out) -> @location(0) vec4f {
+    if gone(i.world) { discard; }
+    return vec4f(i.color.rgb * i.color.a, i.color.a);
+}
 ";
 const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -193,7 +202,7 @@ impl Renderer {
         let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("view"), source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
         let layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("view"),
-            entries: &[wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::VERTEX, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None }],
+            entries: &[wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::VERTEX_FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None }],
         });
         let both = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("view"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
         let make = |vs, fs, buffer: wgpu::VertexBufferLayout, blend, write| {
@@ -211,7 +220,7 @@ impl Renderer {
         };
         let solid = make("solid", "shade", wgpu::VertexBufferLayout { array_stride: 28, step_mode: wgpu::VertexStepMode::Vertex, attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Unorm8x4] }, None, true);
         let line = make("line", "plain", wgpu::VertexBufferLayout { array_stride: 32, step_mode: wgpu::VertexStepMode::Instance, attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Unorm8x4, 3 => Float32] }, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), false);
-        let uniform = d.create_buffer(&wgpu::BufferDescriptor { label: Some("view"), size: 144, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let uniform = d.create_buffer(&wgpu::BufferDescriptor { label: Some("view"), size: 160, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let bind = d.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("view"), layout: &layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }] });
         let empty = || Buffer { data: None, room: 0, count: 0 };
         Renderer { gpu: gpu.clone(), solid, line, uniform, bind, mesh: empty(), lines: empty(), target: None, id: None }
@@ -240,7 +249,8 @@ impl Renderer {
     }
 
     /// Draws everything. `size` is how far the farthest thing is from the target of the camera.
-    pub fn draw(&mut self, cam: &Camera, size: Vec2, scale: f32, reach: f64, back: Color32) -> TextureId {
+    /// `cut`: only what is behind this plane is drawn, given by its direction and place.
+    pub fn draw(&mut self, cam: &Camera, size: Vec2, scale: f32, reach: f64, back: Color32, cut: Option<(DVec3, f64)>) -> TextureId {
         let d = &self.gpu.device;
         let most = d.limits().max_texture_dimension_2d;
         let px = [size.x, size.y].map(|s| ((s * scale).round() as u32).clamp(1, most));
@@ -263,7 +273,9 @@ impl Renderer {
         let m = cam.matrix(px[0] as f64 / px[1] as f64, reach);
         // Lines are drawn a little in front of the faces they lie on.
         let front = if cam.perspective { 3e-4 } else { (cam.height / reach * 1.5e-3).min(0.01) as f32 };
-        let u = [m[0], m[1], m[2], m[3], v3(cam.target), v3(x), v3(y), v3(z), [px[0] as f32, px[1] as f32, front, 0.0]];
+        // Everything on the graphics card is seen from the target.
+        let cut = cut.map_or([0.0, 0.0, 0.0, 1.0], |(n, d)| [n.x as f32, n.y as f32, n.z as f32, (d - n.dot(cam.target)) as f32]);
+        let u = [m[0], m[1], m[2], m[3], v3(cam.target), v3(x), v3(y), v3(z), [px[0] as f32, px[1] as f32, front, 0.0], cut];
         self.gpu.queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&u));
         let [color, depth, out] = &self.target.as_ref().unwrap().1;
         let c = |v: u8| v as f64 / 255.0;

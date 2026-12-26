@@ -123,6 +123,8 @@ pub struct App {
     pub cam_goal: Option<Camera>,
     pub fit: bool,
     pub renderer: Option<Renderer>,
+    /// Shows the inside: the axis of the cut, where it is, and whether the other half is shown.
+    pub section: Option<(usize, f64, bool)>,
 
     prev: Document,
     undo: Vec<(Document, u64)>,
@@ -173,6 +175,7 @@ impl App {
             cam_goal: None,
             fit: false,
             renderer: None,
+            section: None,
             prev: Document::default(),
             undo: vec![],
             redo: vec![],
@@ -549,6 +552,13 @@ impl App {
     }
     pub fn bounds(&self) -> Option<(DVec3, DVec3)> {
         self.visible().filter_map(|s| s.body.solid.bounds()).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+    }
+    /// Cuts through the middle of what is there, or shows everything again.
+    pub fn cut_open(&mut self) {
+        self.section = match (self.section, self.bounds()) {
+            (None, Some((a, b))) => Some((1, (a.y + b.y) / 2.0, false)),
+            _ => None,
+        };
     }
     pub fn visible(&self) -> impl Iterator<Item = &Shown> {
         self.shown.iter().filter(|s| !self.hidden.contains(&s.body.id))

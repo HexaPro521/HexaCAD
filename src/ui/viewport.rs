@@ -108,6 +108,32 @@ fn along(app: &App, at: Pos2, r: Rect, o: DVec3, d: DVec3) -> Option<f64> {
     (det > 1e-6).then(|| (b * ray.dot(w) - d.dot(w)) / det)
 }
 
+/// Where the section is, at the top of the view.
+fn section(app: &mut App, ui: &mut Ui, r: Rect) {
+    let (Some((mut axis, mut at, mut flip)), Some((lo, hi))) = (app.section, app.bounds()) else { return };
+    let mut on = true;
+    egui::Area::new(Id::unique("section")).fixed_pos(r.left_top() + vec2(10.0, 10.0)).order(egui::Order::Middle).show(ui.ctx(), |ui| {
+        egui::Frame::popup(ui.style()).show(ui, |ui| {
+            ui.set_max_width((r.width() - 40.0).min(330.0));
+            ui.horizontal(|ui| {
+                ui.label("Section");
+                for (i, n) in ["X", "Y", "Z"].into_iter().enumerate() {
+                    if ui.selectable_label(axis == i, n).on_hover_text("Cut across this direction").clicked() {
+                        (axis, at) = (i, (lo[i] + hi[i]) / 2.0);
+                    }
+                }
+                flip ^= ui.button("Flip").on_hover_text("Show the other half").clicked();
+                on = !ui.button("Close").clicked();
+            });
+            let size = (hi[axis] - lo[axis]).max(1e-3);
+            ui.spacing_mut().slider_width = ui.available_width() - 74.0;
+            let s = ui.add(egui::Slider::new(&mut at, lo[axis] - size * 0.01..=hi[axis] + size * 0.01).max_decimals(2));
+            ui.ctx().accesskit_node_builder(s.id, |a| a.set_label("Place of the section"));
+        });
+    });
+    app.section = on.then_some((axis, at, flip));
+}
+
 pub fn show(app: &mut App, ui: &mut Ui) {
     let r = ui.available_rect_before_wrap();
     if r.width() < 2.0 || r.height() < 2.0 {
@@ -143,7 +169,11 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             ctx.data_mut(|d| d.insert_temp(slot, key));
         }
         g.set_lines(&lines(app, &under_now, &p));
-        let id = g.draw(&app.cam, r.size(), ctx.pixels_per_point(), reach(app), p.bg);
+        let id = g.draw(&app.cam, r.size(), ctx.pixels_per_point(), reach(app), p.bg, app.section.map(|(axis, at, flip)| {
+            let side = if flip { 1.0 } else { -1.0 };
+            // The half that is nearer in the usual view goes away.
+            (DVec3::AXES[axis] * side, at * side)
+        }));
         ui.painter().image(id, r, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
         app.renderer = Some(g);
     } else {
@@ -151,6 +181,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         ui.painter().text(r.center(), Align2::CENTER_CENTER, "The 3D view needs a graphics driver that works.", FontId::proportional(14.0), p.dim);
     }
 
+    section(app, ui, r);
     let paint = ui.painter_at(r);
     triad(&app.cam, &paint, r, &p);
     if app.sketch.is_some() {

@@ -80,6 +80,10 @@ pub fn menu(app: &mut App, ui: &mut Ui) {
             ui.checkbox(&mut app.settings.grid, "Grid");
             ui.checkbox(&mut app.settings.snap, "Snap to the grid");
             ui.checkbox(&mut app.settings.edges, "Edges");
+            let mut open = app.section.is_some();
+            if ui.add_enabled(open || app.bounds().is_some(), egui::Checkbox::new(&mut open, "Section")).on_hover_text("Looks inside").changed() {
+                app.cut_open();
+            }
             ui.separator();
             ui.menu_button("Theme", |ui| {
                 for (name, v) in [("Dark", Some(true)), ("Light", Some(false)), ("Like the system", None)] {

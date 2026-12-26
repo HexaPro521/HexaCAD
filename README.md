@@ -20,6 +20,7 @@ The program is `target/release/hexacad.exe`. The website is built with `web/buil
 - **Parameters**: give a size a name and use it in any field, such as `width / 2 - 3`. Units: mm, cm, m, in.
 - **History**: every feature stays in the list and can be edited, switched off, moved or deleted. Holes, sketches and
   fillets follow their face or edge when sizes change.
+- **Section**: *View > Section* cuts the picture open along X, Y or Z to look inside; the model stays whole.
 - **Files**: its own `.hexacad`. Imports closed STL and OBJ meshes. Exports STL, 3MF and OBJ.
 - **Safety**: undo for 300 steps, unsaved work is stored every 30 seconds and offered after a crash.
 
@@ -42,3 +43,8 @@ The UI tests leave pictures in `target\tmp\shots`.
 ## Credits
 
 Solids are combined with [boolmesh](https://crates.io/crates/boolmesh), used unchanged under the Mozilla Public License 2.0.
+
+## Phones
+
+It works by touch on Android (the `.apk` of a release) and on iPhones and iPads (open the website and choose
+**Share > Add to Home Screen**).

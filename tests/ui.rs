@@ -316,3 +316,26 @@ fn a_whole_part_in_both_themes() {
     h.run_steps(4);
     shot(&mut h, "small");
 }
+
+#[test]
+fn looks_inside() {
+    let mut h = start();
+    h.get_all_by_label("Box").next().unwrap().click();
+    h.run_steps(8);
+    // The flat colour of the inside.
+    let count = |h: &mut H| h.render().unwrap().pixels().filter(|p| p[0] as i32 - p[2] as i32 > 60).count();
+    let whole = count(&mut h);
+    app(&mut h).cut_open();
+    h.run_steps(4);
+    shot(&mut h, "section");
+    let cut = count(&mut h);
+    assert!(cut > whole + 2000, "{cut} {whole}");
+    // The properties have a Z too.
+    h.get_all_by_label("Z").find(|n| n.rect().bottom() < 130.0).unwrap().click();
+    h.run_steps(3);
+    assert_eq!(app(&mut h).section.unwrap().0, 2);
+    press(&mut h, "Flip");
+    shot(&mut h, "section-z");
+    press(&mut h, "Close");
+    assert_eq!(app(&mut h).section, None);
+}
