@@ -12,7 +12,7 @@ pub mod viewport;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 
-use app::{App, Next, Tool};
+use app::{App, Next, Page, Tool};
 use eframe::egui::{self, Frame, Key, KeyboardShortcut, Margin, Modifiers, Panel, ViewportCommand};
 
 pub struct Gui {
@@ -21,6 +21,8 @@ pub struct Gui {
     dark: Option<Option<bool>>,
     /// Counts presses of the pointer, to tell one drag from the next.
     presses: u64,
+    /// How many features there were, to notice a new one.
+    features: usize,
 }
 
 impl Gui {
@@ -30,7 +32,7 @@ impl Gui {
         hexa_ui::install(ctx, &hexa_ui::CAD);
         hexa_ui::motion(ctx, app.animated());
         app.renderer = cc.wgpu_render_state.as_ref().map(crate::view::Renderer::new);
-        Gui { app, title: String::new(), dark: None, presses: 0 }
+        Gui { app, title: String::new(), dark: None, presses: 0, features: 0 }
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
@@ -78,14 +80,43 @@ impl Gui {
 
         let p = theme::get(&ctx);
         let bar = |x: i8, y: i8| Frame::new().inner_margin(Margin::symmetric(x, y)).fill(p.panel);
+        hexa_ui::follow_touch(&ctx);
         hexa_ui::strip(ui, &hexa_ui::CAD);
-        Panel::top("menu").frame(bar(6, 2)).show(ui, |ui| panels::menu(app, ui));
-        Panel::top("tools").frame(bar(6, 4)).show(ui, |ui| panels::toolbar(app, ui));
-        Panel::bottom("status").frame(bar(8, 0)).exact_size(28.0).show(ui, |ui| panels::status(app, ui));
-        Panel::left("model").frame(bar(8, 8)).default_size(230.0).size_range(170.0..=420.0).show(ui, |ui| panels::model(app, ui));
-        Panel::right("properties").frame(bar(10, 8)).default_size(270.0).size_range(230.0..=420.0).show(ui, |ui| panels::properties(app, ui));
-        egui::CentralPanel::no_frame().show(ui, |ui| viewport::show(app, ui));
+        app.narrow = hexa_ui::narrow(&ctx);
+        let before = std::mem::replace(&mut self.features, app.doc.features.len());
+        if app.narrow {
+            // A phone: the model stays in sight, and one list or the properties cover its lower part.
+            let n = app.doc.features.len();
+            if n == before + 1 && app.sketch.is_none() {
+                app.page = Page::Properties;
+            }
+            Panel::top("menu").frame(bar(6, 2)).show(ui, |ui| hexa_ui::swipe(ui, "menu", |ui| panels::menu(app, ui)));
+            Panel::bottom("pages").frame(bar(4, 0)).show(ui, |ui| hexa_ui::pages(ui, &mut app.page, &[(Page::Model, "Model"), (Page::Features, "Features"), (Page::Properties, "Properties")]));
+            Panel::bottom("tools").frame(bar(6, 4)).show(ui, |ui| hexa_ui::swipe(ui, "tools", |ui| panels::toolbar(app, ui)));
+            let half = ctx.content_rect().height() * 0.4;
+            match app.page {
+                Page::Model => {
+                    Panel::bottom("status").frame(bar(8, 0)).exact_size(28.0).show(ui, |ui| panels::status(app, ui));
+                }
+                Page::Features => {
+                    Panel::bottom("sheet").frame(bar(12, 8)).exact_size(half).resizable(false).show(ui, |ui| panels::model(app, ui));
+                }
+                Page::Properties => {
+                    Panel::bottom("sheet").frame(bar(12, 8)).exact_size(half).resizable(false).show(ui, |ui| panels::properties(app, ui));
+                }
+            }
+            egui::CentralPanel::no_frame().show(ui, |ui| viewport::show(app, ui));
+        } else {
+            Panel::top("menu").frame(bar(6, 2)).show(ui, |ui| panels::menu(app, ui));
+            Panel::top("tools").frame(bar(6, 4)).show(ui, |ui| panels::toolbar(app, ui));
+            Panel::bottom("status").frame(bar(8, 0)).exact_size(28.0).show(ui, |ui| panels::status(app, ui));
+            Panel::left("model").frame(bar(8, 8)).default_size(230.0).size_range(170.0..=420.0).show(ui, |ui| panels::model(app, ui));
+            Panel::right("properties").frame(bar(10, 8)).default_size(270.0).size_range(230.0..=420.0).show(ui, |ui| panels::properties(app, ui));
+            egui::CentralPanel::no_frame().show(ui, |ui| viewport::show(app, ui));
+        }
         dialogs::show(app, &ctx);
+        #[cfg(target_arch = "wasm32")]
+        web::can_go_back(app.dialog != dialogs::Dialog::None || app.sketch.is_some() || (app.narrow && app.page != Page::Model) || egui::Popup::is_any_open(&ctx));
 
         if ctx.input(|i| i.pointer.any_pressed()) {
             self.presses += 1;
@@ -174,7 +205,9 @@ fn keys(app: &mut App, ctx: &egui::Context) {
     if hit(Key::Enter) && app.sketch.as_ref().is_some_and(|s| s.tool == Tool::Path) {
         viewport::close_path(app);
     }
-    if hit(Key::Escape) {
+    if app.narrow && app.page != Page::Model && hit(Key::Escape) {
+        app.page = Page::Model;
+    } else if hit(Key::Escape) {
         match &mut app.sketch {
             Some(s) if !s.pts.is_empty() => s.pts.clear(),
             Some(s) if s.tool != Tool::Select => s.tool = Tool::Select,

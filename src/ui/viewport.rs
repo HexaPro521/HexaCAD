@@ -278,7 +278,7 @@ fn choose(app: &mut App, ui: &Ui, view: &Response, r: Rect) {
     if view.drag_started_by(PointerButton::Primary)
         && let Some(at) = press
     {
-        let hit = pulls(app).into_iter().find(|(_, o, d)| arrow(&app.cam, r, *o, *d).is_some_and(|(a, b)| away(at, a, b).0 < 8.0));
+        let hit = pulls(app).into_iter().find(|(_, o, d)| arrow(&app.cam, r, *o, *d).is_some_and(|(a, b)| away(at, a, b).0 < if hexa_ui::touched(ui.ctx()) { 18.0 } else { 8.0 }));
         if let Some((what, origin, dir)) = hit
             && let Some(start) = along(app, at, r, origin, dir)
             && let Some(from) = app.feature.and_then(|f| app.doc.get_mut(f)).and_then(|f| pulled(f, what)).cloned()
@@ -567,11 +567,20 @@ pub fn close_path(app: &mut App) {
 }
 
 fn draw_sketch(app: &mut App, ui: &Ui, view: &Response, r: Rect) {
+    if ui.input(|i| i.multi_touch()).is_some() {
+        // Two fingers move the view, so what the first one began is not meant.
+        if let Some(s) = app.sketch.as_mut().filter(|s| s.tool != Tool::Path) {
+            s.pts.clear();
+            s.drag = None;
+        }
+        return;
+    }
     let Some(Sketching { feature, tool, shape, .. }) = app.sketch.clone() else { return };
     let Some(f) = app.builder.frame(&app.doc, feature) else { return app.end_sketch() };
     let (press, free) = ui.input(|i| (i.pointer.press_origin(), i.modifiers.alt));
     let v = app.builder.values.clone();
     let px = app.cam.height / r.height() as f64;
+    let near = if hexa_ui::touched(ui.ctx()) { 20.0 } else { 9.0 };
     let at_shape = |app: &App, q: DVec2| {
         let all = shapes_of(app);
         let line = all.iter().rposition(|(_, o)| (0..o.len()).any(|i| {
@@ -587,7 +596,7 @@ fn draw_sketch(app: &mut App, ui: &Ui, view: &Response, r: Rect) {
     {
         match tool {
             Tool::Select => {
-                let grip = shape.and_then(|i| app.doc.get(feature)?.kind.sketch()?.1.get(i)).and_then(|s| grips(&s.form, &v).into_iter().find(|g| (g.1 - q).length() < 9.0 * px));
+                let grip = shape.and_then(|i| app.doc.get(feature)?.kind.sketch()?.1.get(i)).and_then(|s| grips(&s.form, &v).into_iter().find(|g| (g.1 - q).length() < near * px));
                 let hit = if grip.is_some() { shape } else { at_shape(app, q) };
                 let k = app.sketch.as_mut().unwrap();
                 k.shape = hit;
@@ -627,7 +636,7 @@ fn draw_sketch(app: &mut App, ui: &Ui, view: &Response, r: Rect) {
             Tool::Select => app.sketch.as_mut().unwrap().shape = at_shape(app, q),
             Tool::Path => {
                 let k = app.sketch.as_mut().unwrap();
-                if k.pts.len() > 2 && (k.pts[0] - s).length() < 9.0 * px {
+                if k.pts.len() > 2 && (k.pts[0] - s).length() < near * px {
                     close_path(app);
                 } else if k.pts.last() != Some(&s) {
                     k.pts.push(s);

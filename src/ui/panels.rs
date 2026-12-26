@@ -96,6 +96,19 @@ pub fn menu(app: &mut App, ui: &mut Ui) {
                 app.dialog = Dialog::Help;
             }
         });
+        if app.narrow {
+            ui.separator();
+            if ui.add_enabled(app.can_undo(), Button::new("Undo")).clicked() {
+                app.undo(true);
+            }
+            if ui.add_enabled(app.can_redo(), Button::new("Redo")).clicked() {
+                app.undo(false);
+            }
+            if ui.add_enabled(app.feature.is_some(), Button::new("Delete")).clicked() {
+                app.delete();
+            }
+            return;
+        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if ui.add(Button::new("Fit").frame(false)).on_hover_text("Show everything (F)").clicked() {
                 app.fit = true;
@@ -127,7 +140,9 @@ fn tile(ui: &mut Ui, sign: &str, name: &str, tip: &str, on: bool) -> Response {
 }
 
 pub fn toolbar(app: &mut App, ui: &mut Ui) {
-    ui.horizontal_wrapped(|ui| {
+    // On a phone the tools are in one line that can be swiped.
+    let line = Layout::left_to_right(Align::Center).with_main_wrap(!app.narrow);
+    ui.with_layout(line, |ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
         if let Some(s) = &mut app.sketch {
             for (t, name, tip) in [
@@ -745,7 +760,8 @@ pub fn status(app: &mut App, ui: &mut Ui) {
             })
             .weak(),
             _ if app.waiting() => RichText::new("Calculating…").weak(),
-            _ if !app.faces.is_empty() || !app.edges.is_empty() => RichText::new("Shift and click selects more. Esc clears the selection.").weak(),
+            _ if !app.faces.is_empty() || !app.edges.is_empty() => RichText::new(if app.narrow { "Tap empty space to clear the selection." } else { "Shift and click selects more. Esc clears the selection." }).weak(),
+            _ if hexa_ui::touched(ui.ctx()) => RichText::new("One finger turns, two fingers move and zoom.").weak(),
             _ => RichText::new("Right button turns the view, middle button moves it, the wheel zooms.").weak(),
         };
         ui.add(egui::Label::new(t.small()).truncate());

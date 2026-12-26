@@ -96,6 +96,13 @@ pub struct Shown {
     pub shading: Vec<[DVec3; 3]>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Page {
+    Model,
+    Features,
+    Properties,
+}
+
 pub struct App {
     pub doc: Document,
     pub builder: Builder,
@@ -136,6 +143,9 @@ pub struct App {
     settings_file: Option<PathBuf>,
     pub recovery: Option<Recovery>,
     pub dialog: Dialog,
+    /// On a phone, what covers the lower part of the model.
+    pub page: Page,
+    pub narrow: bool,
     pub toast: Option<(String, f64)>,
     pub now: f64,
     pub quit: bool,
@@ -179,6 +189,8 @@ impl App {
             settings_file: None,
             recovery: None,
             dialog: Dialog::None,
+            page: Page::Model,
+            narrow: false,
             toast: None,
             now: 0.0,
             quit: false,

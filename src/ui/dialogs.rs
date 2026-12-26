@@ -24,6 +24,7 @@ const HELP: &[(&str, &str)] = &[
     ("Turn the view", "Drag with the right button, or on empty space"),
     ("Move the view", "Drag with the middle button, or Shift and drag"),
     ("Zoom", "Mouse wheel"),
+    ("On a touch screen", "One finger turns, two move and zoom"),
     ("Show everything", "F"),
     ("Slanted, front, right, top view", "0, 1, 2, 3"),
     ("Select more", "Shift and click"),
@@ -45,7 +46,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         return;
     }
     let r = Modal::new(Id::unique("dialog")).frame(egui::Frame::popup(&ctx.global_style()).inner_margin(16)).show(ctx, |ui| {
-        ui.set_max_width(460.0);
+        ui.set_max_width(hexa_ui::fit(ui.ctx(), 460.0));
         match &d {
             Dialog::Message(t) => {
                 ui.label(t);
@@ -77,12 +78,18 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             Dialog::Help => {
                 ui.heading("Mouse and keys");
                 ui.add_space(4.0);
-                egui::Grid::new("help").num_columns(2).spacing([24.0, 6.0]).show(ui, |ui| {
-                    for (what, how) in HELP {
-                        ui.label(*what);
-                        ui.label(RichText::new(theme::keys(how)).weak());
-                        ui.end_row();
-                    }
+                let narrow = hexa_ui::narrow(ui.ctx());
+                egui::ScrollArea::vertical().max_height(ui.ctx().content_rect().height() * 0.6).show(ui, |ui| {
+                    egui::Grid::new("help").num_columns(if narrow { 1 } else { 2 }).spacing([24.0, 6.0]).show(ui, |ui| {
+                        for (what, how) in HELP {
+                            ui.label(*what);
+                            if narrow {
+                                ui.end_row();
+                            }
+                            ui.label(RichText::new(theme::keys(how)).weak());
+                            ui.end_row();
+                        }
+                    });
                 });
                 ui.add_space(6.0);
                 ui.label(RichText::new("Every size can be a calculation, such as width / 2 - 3, with the parameters on the left. Units: mm, cm, m, in.").weak());

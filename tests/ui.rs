@@ -21,6 +21,33 @@ fn start() -> H {
     h.run_steps(4);
     h
 }
+#[test]
+fn phone() {
+    let mut h = start();
+    h.set_size(vec2(390.0, 800.0));
+    h.run_steps(6);
+    assert!(app(&mut h).narrow);
+    assert!(view(&h).height() > 480.0);
+    shot(&mut h, "phone");
+    // "Box" is on the start card and among the tools.
+    h.get_all_by_label("Box").next().unwrap().click();
+    h.run_steps(8);
+    // The sizes of something new are shown at once, and the model stays in sight.
+    assert_eq!(app(&mut h).page, hexacad::ui::app::Page::Properties);
+    assert!(view(&h).height() > 180.0);
+    shot(&mut h, "phone-box");
+    press(&mut h, "Features");
+    shot(&mut h, "phone-features");
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    assert_eq!(app(&mut h).page, hexacad::ui::app::Page::Model);
+    for n in ["Model", "Features", "Properties", "Undo", "Redo"] {
+        let r = h.get_by_label(n).rect();
+        assert!(r.left() >= 0.0 && r.right() <= 390.0, "{n} sticks out: {r}");
+    }
+    key(&mut h, Modifiers::NONE, Key::F1);
+    shot(&mut h, "phone-help");
+}
+
 fn shot(h: &mut H, name: &str) {
     let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join("shots");
     std::fs::create_dir_all(&d).unwrap();
