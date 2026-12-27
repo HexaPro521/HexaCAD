@@ -1,7 +1,7 @@
 # HexaCAD
 
 HexaCAD is a 3D modelling program for Windows and the browser, written in Rust with egui/eframe.
-It is one of thirteen Hexa apps that look and work alike. `README.md` says what it can do.
+It is one of the Hexa apps, which look and work alike. `README.md` says what it can do.
 
 ## Code
 - `model.rs`: the document, parameters and a list of features; building it gives the bodies. `expr.rs`: sizes that are
