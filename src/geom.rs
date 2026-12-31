@@ -706,6 +706,32 @@ pub struct Edge {
     pub sides: Vec<[u32; 2]>,
     pub closed: bool,
 }
+/// The shortest distance between two chains of straight pieces.
+pub fn gap(a: &[(DVec3, DVec3)], b: &[(DVec3, DVec3)]) -> f64 {
+    let two = |(p, q): (DVec3, DVec3), (r, s): (DVec3, DVec3)| {
+        let (d, e, w) = (q - p, s - r, p - r);
+        let (dd, ee, de) = (d.length_squared(), e.length_squared(), d.dot(e));
+        let to = |x: DVec3, from: DVec3, d: DVec3, l: f64| if l > 1e-18 { ((x - from).dot(d) / l).clamp(0.0, 1.0) } else { 0.0 };
+        let den = dd * ee - de * de;
+        // Where the lines come closest, then the ends, which settle all other cases.
+        let mut best = f64::MAX;
+        if den > 1e-12 * dd * ee {
+            let t = (de * e.dot(w) - ee * d.dot(w)) / den;
+            let u = (dd * e.dot(w) - de * d.dot(w)) / den;
+            if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u) {
+                best = (w + d * t - e * u).length();
+            }
+        }
+        for x in [p, q] {
+            best = best.min((r + e * to(x, r, e, ee) - x).length());
+        }
+        for x in [r, s] {
+            best = best.min((p + d * to(x, p, d, dd) - x).length());
+        }
+        best
+    };
+    a.iter().flat_map(|x| b.iter().map(move |y| two(*x, *y))).fold(f64::MAX, f64::min)
+}
 impl Edge {
     pub fn lines<'a>(&'a self, s: &'a Solid) -> impl Iterator<Item = (DVec3, DVec3)> + 'a {
         let n = self.pts.len();
@@ -742,6 +768,22 @@ impl Edge {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edges_have_a_distance() {
+        let v = DVec3::new;
+        let x = [(v(0.0, 0.0, 0.0), v(10.0, 0.0, 0.0))];
+        for (other, want) in [
+            ((v(0.0, 3.0, 4.0), v(10.0, 3.0, 4.0)), 5.0),
+            // Crossing above the middle, beyond the end, touching, and a point.
+            ((v(5.0, -5.0, 2.0), v(5.0, 5.0, 2.0)), 2.0),
+            ((v(13.0, 4.0, 0.0), v(20.0, 4.0, 0.0)), 5.0),
+            ((v(10.0, 0.0, 0.0), v(10.0, 9.0, 0.0)), 0.0),
+            ((v(5.0, 7.0, 0.0), v(5.0, 7.0, 0.0)), 7.0),
+        ] {
+            assert!((gap(&x, &[other]) - want).abs() < 1e-9 && (gap(&[other], &x) - want).abs() < 1e-9, "{other:?}");
+        }
+    }
 
     fn cube(a: f64) -> Solid {
         block(DVec3::splat(a))

@@ -149,6 +149,8 @@ fn a_block_with_a_hole_and_a_fillet() {
     click(&mut h, p, Modifiers::NONE);
     click(&mut h, q, Modifiers::SHIFT);
     assert_eq!(app(&mut h).edges.len(), 2);
+    h.get_by_label("90°");
+    h.get_by_label("0 mm");
     key(&mut h, Modifiers::NONE, Key::R);
     let cut = (before - volume(&mut h)) / ((1.0 - PI / 4.0) * 4.0 * 59.0);
     assert!((0.97..1.03).contains(&cut), "{cut}");

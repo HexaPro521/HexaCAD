@@ -143,7 +143,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let mut run = enter.then(|| found.get(at).copied()).flatten();
     ui.add_space(6.0);
     let touch = if hexa_ui::narrow(ui.ctx()) { 42.0 } else { 30.0 };
-    ScrollArea::vertical().max_height((ui.ctx().content_rect().height() * 0.55).min(420.0)).auto_shrink([false, true]).show(ui, |ui| {
+    ScrollArea::vertical().max_height((ui.ctx().content_rect().height() * 0.55).min(420.0)).min_scrolled_height((ui.ctx().content_rect().height() * 0.55).min(420.0)).auto_shrink([false, true]).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 1.0;
         for (n, &i) in found.iter().enumerate() {
             let c = &list[i];

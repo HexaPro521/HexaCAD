@@ -481,6 +481,24 @@ fn edges(app: &mut App, ui: &mut Ui) {
     if let [(_, Some(d))] = found[..] {
         info(ui, "Diameter", format!("{} mm", short2(d)));
     }
+    if let [a, b] = app.edges[..].iter().filter_map(|e| app.find_edge(e)).collect::<Vec<_>>()[..] {
+        let line = |(i, k): (usize, usize)| app.shown[i].edges[k].lines(&app.shown[i].body.solid).collect::<Vec<_>>();
+        let (p, q) = (line(a), line(b));
+        info(ui, "Distance", format!("{} mm", short2(crate::geom::gap(&p, &q))));
+        // From middle to middle for holes, and the angle between straight ones.
+        match found[..] {
+            [(_, Some(_)), (_, Some(_))] => {
+                let mid = |l: &[(DVec3, DVec3)]| l.iter().map(|s| (s.0 + s.1) / 2.0 * (s.1 - s.0).length()).sum::<DVec3>() / l.iter().map(|s| (s.1 - s.0).length()).sum::<f64>();
+                info(ui, "Middles", format!("{} mm", short2(mid(&p).distance(mid(&q)))));
+            }
+            _ => {
+                if let ([a], [b]) = (&p[..], &q[..]) {
+                    let turn = (a.1 - a.0).normalize_or_zero().dot((b.1 - b.0).normalize_or_zero()).abs().min(1.0).acos().to_degrees();
+                    info(ui, "Angle", format!("{}°", short2(turn)));
+                }
+            }
+        }
+    }
     ui.add_space(6.0);
     ui.horizontal(|ui| {
         if primary(ui, &CAD, "Fillet").clicked() {
