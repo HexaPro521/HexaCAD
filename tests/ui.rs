@@ -410,3 +410,60 @@ fn a_drawing_becomes_a_body() {
     assert_eq!(app(&mut h).doc.features[0].kind.sketch().unwrap().1.len(), 4);
     std::fs::remove_dir_all(&d).unwrap();
 }
+
+#[test]
+fn text_on_a_face() {
+    let mut h = start();
+    h.get_all_by_label("Box").next().unwrap().click();
+    h.run_steps(4);
+    write(&mut h, "Width (X)", "60");
+    app(&mut h).fit = true;
+    h.run_steps(3);
+    let block = volume(&mut h);
+    let p = at(&mut h, [10.0, 3.0, 20.0]);
+    click(&mut h, p, Modifiers::NONE);
+    press(&mut h, "Text here");
+    // Nothing written: it says so and stays open.
+    press(&mut h, "Add text");
+    h.get_by_label_contains("Write something first");
+    write(&mut h, "Writing", "Bob 8");
+    write(&mut h, "Capitals (mm)", "12");
+    shot(&mut h, "text-dialog");
+    press(&mut h, "Add text");
+    let up = volume(&mut h) - block;
+    assert!((150.0..700.0).contains(&up), "{up}");
+    let names: Vec<String> = app(&mut h).doc.features.iter().map(|f| f.name.clone()).collect();
+    assert_eq!(names[1], "Text Bob");
+    // All of it is on the block, so nothing hangs over.
+    let (a, b) = app(&mut h).bounds().unwrap();
+    assert!((b.z - 22.0).abs() < 1e-6 && (b.x - a.x - 60.0).abs() < 1e-6, "{a} {b}");
+    shot(&mut h, "text");
+    // The same letters cut in take away as much.
+    app(&mut h).undo(true);
+    h.run_steps(4);
+    near(volume(&mut h), block);
+    let p = at(&mut h, [10.0, 3.0, 20.0]);
+    click(&mut h, p, Modifiers::NONE);
+    let w = hexacad::ui::dialogs::Writing { text: "Bob 8".into(), high: 12.0.into(), cut: true, ..Default::default() };
+    app(&mut h).letter(&w).unwrap();
+    h.run_steps(4);
+    let down = block - volume(&mut h);
+    assert!((down - up).abs() < 1e-3, "{down} {up}");
+    shot(&mut h, "text-cut");
+    // Alone it is a body, and in a sketch with a plate the letters are holes.
+    app(&mut h).deselect();
+    app(&mut h).faces.clear();
+    app(&mut h).letter(&w).unwrap();
+    h.run_steps(4);
+    assert_eq!(app(&mut h).builder.bodies().len(), 2);
+    app(&mut h).add_sketch(Plane::Top(100.0.into()), false);
+    h.run_steps(3);
+    let id = app(&mut h).sketch.as_ref().unwrap().feature;
+    let plate = hexacad::model::Shape { hole: false, form: Form::Rect { x: 0.0.into(), y: 0.0.into(), w: 80.0.into(), h: 30.0.into(), round: 0.0.into() } };
+    app(&mut h).doc.get_mut(id).unwrap().kind.shapes_mut().unwrap().push(plate);
+    app(&mut h).letter(&w).unwrap();
+    press(&mut h, "Finish sketch");
+    assert!(app(&mut h).builder.errors().is_empty());
+    let holes = app(&mut h).doc.get(id).unwrap().kind.sketch().unwrap().1.iter().filter(|s| s.hole).count();
+    assert_eq!(holes, 4);
+}

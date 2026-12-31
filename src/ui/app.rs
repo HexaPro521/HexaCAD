@@ -654,6 +654,48 @@ impl App {
             self.say(format!("Left out: {}.", d.left_out.join(", ")));
         }
     }
+    /// Puts letters on the chosen face, into the open sketch, or makes a body of them.
+    pub fn letter(&mut self, w: &super::dialogs::Writing) -> Result<(), String> {
+        let v = self.builder.values.clone();
+        let (mut shapes, missing) = crate::letters::shapes(&w.text, w.high.get(&v)?, w.bold)?;
+        if let Some(id) = self.sketch.as_ref().map(|s| s.feature) {
+            if let Some(s) = self.doc.get_mut(id).and_then(|f| f.kind.shapes_mut()) {
+                if !s.is_empty() {
+                    shapes.iter_mut().for_each(|n| n.hole ^= true);
+                }
+                s.extend(shapes);
+            }
+        } else {
+            if w.depth.get(&v)? <= 0.0 {
+                return Err("The depth must be more than 0".into());
+            }
+            let face = self.flat_face();
+            let mut plane = Plane::Top(0.0.into());
+            if let Some((f, frame)) = face {
+                plane = Plane::Face(f);
+                let mut p = frame.inside(self.clicked);
+                if w.middle {
+                    let corners = self.shown.iter().flat_map(|s| (0..s.body.solid.tri.len()).filter(move |&t| s.body.solid.face[t] == f).flat_map(|t| s.body.solid.corners(t)));
+                    let (a, b) = corners.map(|c| frame.inside(c)).fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |m, c| (m.0.min(c), m.1.max(c)));
+                    p = (a + b) / 2.0;
+                }
+                for c in shapes.iter_mut().filter_map(|s| if let Form::Path(p) = &mut s.form { Some(p) } else { None }).flatten() {
+                    for (n, d) in c.iter_mut().zip([p.x, p.y]) {
+                        *n = (((n.get(&v)? + d) * 1e4).round() / 1e4).into();
+                    }
+                }
+            }
+            let cut = face.is_some() && w.cut;
+            let id = self.add(Kind::Extrude { plane, shapes, depth: w.depth.clone(), flip: cut, both: false, through: false });
+            let f = self.doc.get_mut(id).unwrap();
+            f.name = format!("Text {}", w.text.split_whitespace().next().unwrap_or("").chars().take(20).collect::<String>());
+            f.op = if cut { Op::Cut } else if face.is_some() { Op::Join } else { Op::New };
+        }
+        if !missing.is_empty() {
+            self.say(format!("Left out, because the font does not have it: {missing}"));
+        }
+        Ok(())
+    }
     /// A file that was dropped or picked: a document, a mesh or a drawing.
     pub fn arrive(&mut self, p: &Path, ask: bool) {
         match io::extension(p).as_str() {

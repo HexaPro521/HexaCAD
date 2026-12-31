@@ -4,6 +4,7 @@ use super::app::{App, Next};
 #[cfg(not(target_arch = "wasm32"))]
 use super::recovery::Recovery;
 use super::theme;
+use crate::expr::Num;
 #[cfg(target_arch = "wasm32")]
 use super::web::Recovery;
 use eframe::egui::{self, Id, Key, Modal, RichText, Ui};
@@ -20,6 +21,25 @@ pub enum Dialog {
     Help,
     /// Every command, by its name.
     Search,
+    Text(Writing),
+}
+
+/// What the text dialog holds.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Writing {
+    pub text: String,
+    pub high: Num,
+    pub bold: bool,
+    pub cut: bool,
+    pub depth: Num,
+    /// In the middle of the chosen face, or where it was clicked.
+    pub middle: bool,
+    pub error: String,
+}
+impl Default for Writing {
+    fn default() -> Self {
+        Writing { text: String::new(), high: 10.0.into(), bold: true, cut: false, depth: 2.0.into(), middle: true, error: String::new() }
+    }
 }
 
 const HELP: &[(&str, &str)] = &[
@@ -78,6 +98,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 });
             }
             Dialog::Recover(files) => recover(app, ui, files),
+            Dialog::Text(w) => text(app, ui, w),
             Dialog::Search => {
                 super::search::show(app, ui);
             }
@@ -112,10 +133,56 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         super::search::forget(ctx);
     }
     // Left work must be kept or thrown away on purpose.
-    if r.should_close() && app.dialog == d && !matches!(d, Dialog::Recover(_)) {
+    if r.should_close() && std::mem::discriminant(&app.dialog) == std::mem::discriminant(&d) && !matches!(d, Dialog::Recover(_)) {
         app.dialog = Dialog::None;
         super::search::forget(ctx);
     }
+}
+
+fn text(app: &mut App, ui: &mut Ui, w: &Writing) {
+    let mut w = w.clone();
+    ui.heading("Text");
+    let r = ui.add(egui::TextEdit::multiline(&mut w.text).id_salt("writing").desired_rows(2).desired_width(f32::INFINITY).hint_text("What it should say"));
+    r.ctx.accesskit_node_builder(r.id, |a| a.set_label("Writing"));
+    if ui.memory(|m| m.focused().is_none()) && w == Writing::default() {
+        r.request_focus();
+    }
+    let values = app.builder.values.clone();
+    super::panels::num(ui, &values, "Capitals (mm)", &mut w.high);
+    ui.checkbox(&mut w.bold, "Bold");
+    let sketch = app.sketch.is_some();
+    let face = app.flat_face().is_some() && !sketch;
+    if !sketch {
+        super::panels::num(ui, &values, "Depth", &mut w.depth);
+    }
+    if face {
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut w.cut, false, "Raised");
+            ui.radio_value(&mut w.cut, true, "Cut in");
+        });
+        ui.checkbox(&mut w.middle, "In the middle of the face").on_hover_text("Off: where the face was clicked");
+    }
+    let t = match (sketch, face) {
+        (true, _) => "It is added to this sketch. If there are shapes already, the letters become holes in them.",
+        (_, true) => "It is put on the chosen face.",
+        _ => "It becomes a new body. To write on something, choose a flat face first.",
+    };
+    ui.label(RichText::new(t).weak());
+    if !w.error.is_empty() {
+        ui.colored_label(ui.visuals().error_fg_color, &w.error);
+    }
+    ui.add_space(8.0);
+    let mut done = false;
+    ui.horizontal(|ui| {
+        if primary(ui, &CAD, "Add text").clicked() {
+            match app.letter(&w) {
+                Ok(()) => done = true,
+                Err(e) => w.error = format!("{e}."),
+            }
+        }
+        done |= ui.button("Cancel").clicked();
+    });
+    app.dialog = if done { Dialog::None } else { Dialog::Text(w) };
 }
 
 fn recover(app: &mut App, ui: &mut Ui, files: &[PathBuf]) {

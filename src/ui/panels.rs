@@ -168,6 +168,9 @@ pub fn toolbar(app: &mut App, ui: &mut Ui) {
                     s.pts.clear();
                 }
             }
+            if tile(ui, "Text", "Text", "Letters. In another shape they become holes.", false).clicked() {
+                app.dialog = Dialog::Text(Default::default());
+            }
             ui.separator();
             if hexa_ui::primary_sized(ui, &CAD, "Finish sketch", vec2(110.0, 32.0)).clicked() {
                 app.end_sketch();
@@ -203,6 +206,9 @@ pub fn toolbar(app: &mut App, ui: &mut Ui) {
                 }
                 ui.label(RichText::new("or click a flat face first").weak());
             });
+        }
+        if tile(ui, "Text", "Text", "Letters on the chosen flat face, raised or cut in, or as a body of their own", false).clicked() {
+            app.dialog = Dialog::Text(Default::default());
         }
         if tile(ui, "Hole", "Hole", "A hole in the chosen flat face, also for screw heads (H)", false).clicked() {
             app.add_hole();
@@ -269,7 +275,7 @@ fn row(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) {
         add(ui);
     });
 }
-fn num(ui: &mut Ui, v: &Values, name: &str, n: &mut Num) {
+pub fn num(ui: &mut Ui, v: &Values, name: &str, n: &mut Num) {
     row(ui, name, |ui| field(ui, v, name, n, ""));
 }
 /// Three short fields next to each other.
@@ -532,6 +538,9 @@ fn faces(app: &mut App, ui: &mut Ui) {
         if let Some((f, _)) = app.flat_face() {
             if ui.button("Sketch here").clicked() {
                 app.add_sketch(Plane::Face(f), false);
+            }
+            if ui.button("Text here").clicked() {
+                app.dialog = Dialog::Text(Default::default());
             }
             if ui.button("Hole here").clicked() {
                 app.add_hole();

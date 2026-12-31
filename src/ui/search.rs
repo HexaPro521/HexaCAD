@@ -26,6 +26,7 @@ fn all(app: &App) -> Vec<Command> {
         }
     };
     let free = app.sketch.is_none();
+    add(true, "Text", "Write letters on the chosen flat face, raised or cut in, or as a body", "", "Text", Box::new(|a| a.dialog = Dialog::Text(Default::default())));
     let some = app.feature.is_some();
     if free {
         add(true, "Box", "Cube, block: a new body", "", "Box", Box::new(|a| a.add_solid(Kind::cube())));

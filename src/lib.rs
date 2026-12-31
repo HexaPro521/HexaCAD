@@ -1,6 +1,7 @@
 pub mod expr;
 pub mod geom;
 pub mod io;
+pub mod letters;
 pub mod model;
 pub mod svg;
 pub mod ui;
