@@ -83,7 +83,7 @@ fn all(app: &App) -> Vec<Command> {
     add(true, "Save as…", "Keep the model in another file", "Ctrl+Shift+S", "", Box::new(|a| {
         a.save(true);
     }));
-    add(true, "Import STL or OBJ…", "Bring in a mesh from another program", "", "", Box::new(|a| a.ask_open(true)));
+    add(true, "Import STL, OBJ or SVG…", "Bring in a mesh or a flat drawing from another program", "", "", Box::new(|a| a.ask_open(true)));
     add(true, "Export STL…", "For 3D printing", "Ctrl+E", "", Box::new(|a| a.export("stl")));
     add(true, "Export 3MF…", "For 3D printing, with colours", "", "", Box::new(|a| a.export("3mf")));
     add(true, "Export OBJ…", "For other 3D programs", "", "", Box::new(|a| a.export("obj")));

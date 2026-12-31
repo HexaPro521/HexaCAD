@@ -380,3 +380,33 @@ fn commands_are_found_by_name() {
     assert!(h.query_all_by_label("Box").count() > 0);
     shot(&mut h, "phone-search");
 }
+
+#[test]
+fn a_drawing_becomes_a_body() {
+    let mut h = start();
+    let d = std::env::temp_dir().join(format!("hexacad-svg-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let file = d.join("gear.svg");
+    // A gear with a round hole, and a word that cannot be taken over.
+    let teeth: String = (0..48).map(|i| {
+        let (a, r) = ((i as f64 + 0.5) / 48.0 * std::f64::consts::TAU, if i / 2 % 2 == 0 { 40.0 } else { 32.0 });
+        format!("{:.3},{:.3} ", 50.0 + r * a.cos(), 50.0 + r * a.sin())
+    }).collect();
+    let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><polygon points="{teeth}"/><circle cx="50" cy="50" r="10" fill="white"/><text>Gear</text></svg>"#);
+    std::fs::write(&file, svg).unwrap();
+    app(&mut h).arrive(&file, true);
+    h.run_steps(4);
+    shot(&mut h, "drawing");
+    let one = volume(&mut h);
+    assert!((14_000.0..23_000.0).contains(&one), "{one}");
+    assert_eq!(app(&mut h).doc.features[0].name, "gear");
+    // Into an open sketch it goes as more shapes.
+    let id = app(&mut h).doc.features[0].id;
+    app(&mut h).start_sketch(id);
+    app(&mut h).arrive(&file, true);
+    h.run_steps(3);
+    shot(&mut h, "drawing_sketch");
+    assert_eq!(app(&mut h).doc.features.len(), 1);
+    assert_eq!(app(&mut h).doc.features[0].kind.sketch().unwrap().1.len(), 4);
+    std::fs::remove_dir_all(&d).unwrap();
+}

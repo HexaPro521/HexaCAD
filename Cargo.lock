@@ -1488,7 +1488,7 @@ dependencies = [
 
 [[package]]
 name = "hexacad"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "boolmesh",
  "bytemuck",
@@ -1498,7 +1498,9 @@ dependencies = [
  "glam",
  "hexa-ui",
  "js-sys",
+ "kurbo",
  "rfd",
+ "roxmltree",
  "serde",
  "serde_json",
  "wasm-bindgen",

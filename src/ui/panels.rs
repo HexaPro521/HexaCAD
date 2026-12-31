@@ -11,6 +11,9 @@ use eframe::egui::{self, Align, Button, Color32, FontId, Key, Layout, Popup, Pos
 use hexa_ui::{CAD, primary};
 use std::f64::consts::FRAC_PI_2;
 
+/// Drawings can have hundreds of corners, too many to list.
+const MANY: usize = 40;
+
 pub const VIEWS: [(&str, f64, f64); 4] = [("Slanted", ISO.0, ISO.1), ("Front", 0.0, 0.0), ("Right", FRAC_PI_2, 0.0), ("Top", 0.0, FRAC_PI_2)];
 
 fn item(ui: &mut Ui, on: bool, name: &str, key: &str) -> bool {
@@ -33,7 +36,7 @@ pub fn menu(app: &mut App, ui: &mut Ui) {
                 app.save(true);
             }
             ui.separator();
-            if item(ui, true, "Import STL or OBJ…", "") {
+            if item(ui, true, "Import STL, OBJ or SVG…", "") {
                 app.ask_open(true);
             }
             ui.menu_button("Export", |ui| {
@@ -744,7 +747,10 @@ fn sketch(app: &mut App, ui: &mut Ui, id: u64, shape: Option<usize>) {
             }
             Form::Path(p) => {
                 ui.label(RichText::new("Corners: X, Y, radius").weak());
-                for (i, c) in p.iter_mut().enumerate() {
+                if p.len() > MANY {
+                    ui.label(format!("{} corners. Here are the first {MANY}; move the others in the view.", p.len()));
+                }
+                for (i, c) in p.iter_mut().take(MANY).enumerate() {
                     ui.push_id(i, |ui| {
                         ui.horizontal(|ui| {
                             let w = (ui.available_width() - 16.0) / 3.0;

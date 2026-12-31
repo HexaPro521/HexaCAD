@@ -630,10 +630,35 @@ impl App {
             Err(e) => self.error(format!("Cannot import {name}.\n{e}")),
         }
     }
-    /// A file that was dropped or picked: a document or a mesh.
+    /// Puts the shapes of an SVG drawing into the open sketch, or makes a body of them.
+    pub fn import_drawing(&mut self, p: &Path) {
+        let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let d = match Self::read(p).and_then(|b| crate::svg::read(&b)) {
+            Ok(d) => d,
+            Err(e) => return self.error(format!("Cannot import {name}.\n{e}")),
+        };
+        if let Some(id) = self.sketch.as_ref().map(|s| s.feature) {
+            if let Some(s) = self.doc.get_mut(id).and_then(|f| f.kind.shapes_mut()) {
+                s.extend(d.shapes);
+            }
+        } else {
+            let kind = Kind::Extrude { plane: Plane::Top(0.0.into()), shapes: d.shapes, depth: 5.0.into(), flip: false, both: false, through: false };
+            let id = self.doc.add(kind);
+            let f = self.doc.get_mut(id).unwrap();
+            f.name = p.file_stem().unwrap_or_default().to_string_lossy().into();
+            f.op = Op::New;
+            self.select(id);
+            self.fit = true;
+        }
+        if !d.left_out.is_empty() {
+            self.say(format!("Left out: {}.", d.left_out.join(", ")));
+        }
+    }
+    /// A file that was dropped or picked: a document, a mesh or a drawing.
     pub fn arrive(&mut self, p: &Path, ask: bool) {
         match io::extension(p).as_str() {
             "stl" | "obj" => self.import(p),
+            "svg" => self.import_drawing(p),
             _ if ask => self.guard(Next::Open(Some(p.into()))),
             _ => self.open(p),
         }
@@ -641,14 +666,14 @@ impl App {
     pub fn ask_open(&mut self, mesh: bool) {
         #[cfg(target_arch = "wasm32")]
         {
-            self.pick = Some(if mesh { ".stl,.obj" } else { ".hexacad" });
+            self.pick = Some(if mesh { ".stl,.obj,.svg" } else { ".hexacad" });
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
             let d = rfd::FileDialog::new();
-            let d = if mesh { d.add_filter("Meshes", &["stl", "obj"]) } else { d.add_filter("HexaCAD models", &[io::EXT]) };
+            let d = if mesh { d.add_filter("Meshes and drawings", &["stl", "obj", "svg"]) } else { d.add_filter("HexaCAD models", &[io::EXT]) };
             if let Some(p) = d.pick_file() {
-                if mesh { self.import(&p) } else { self.open(&p) }
+                if mesh { self.arrive(&p, false) } else { self.open(&p) }
             }
         }
     }
