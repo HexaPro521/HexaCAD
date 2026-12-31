@@ -141,6 +141,16 @@ impl Recovery {
     }
 }
 
+/// Whether the browser draws with WebGPU. If not, eframe draws with `glow`: wgpu's own WebGL
+/// drawing stays empty in Safari on the iPhone simulator.
+async fn webgpu() -> bool {
+    let get = |o: &JsValue, k: &str| js_sys::Reflect::get(o, &k.into()).ok().filter(|v| v.is_truthy());
+    let Some(gpu) = get(&js_sys::global(), "navigator").and_then(|n| get(&n, "gpu")) else { return false };
+    let Some(ask) = get(&gpu, "requestAdapter").and_then(|f| f.dyn_into::<js_sys::Function>().ok()) else { return false };
+    let Some(asked) = ask.call0(&gpu).ok().and_then(|p| p.dyn_into::<js_sys::Promise>().ok()) else { return false };
+    wasm_bindgen_futures::JsFuture::from(asked).await.is_ok_and(|a| a.is_truthy())
+}
+
 pub fn start() {
     super::motion::detect();
     wasm_bindgen_futures::spawn_local(async {
@@ -162,12 +172,13 @@ pub fn start() {
             .and_then(|d| d.get_element_by_id("app"))
             .and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok())
             .expect("the page has a canvas");
+        let options = eframe::WebOptions { renderer: if webgpu().await { eframe::Renderer::Wgpu } else { eframe::Renderer::Glow }, ..Default::default() };
         let r = eframe::WebRunner::new()
             .start(
                 canvas,
-                eframe::WebOptions::default(),
+                options,
                 Box::new(|cc| {
-                    app.graphics = cc.wgpu_render_state.as_ref().map(|r| gpu::describe(&r.adapter.get_info())).unwrap_or_default();
+                    app.graphics = cc.wgpu_render_state.as_ref().map(|r| gpu::describe(&r.adapter.get_info())).unwrap_or_else(|| "WebGL".into());
                     Ok(Box::new(Gui::new(cc, app)))
                 }),
             )

@@ -169,12 +169,11 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             ctx.data_mut(|d| d.insert_temp(slot, key));
         }
         g.set_lines(&lines(app, &under_now, &p));
-        let id = g.draw(&app.cam, r.size(), ctx.pixels_per_point(), reach(app), p.bg, app.section.map(|(axis, at, flip)| {
+        g.paint(ui.painter(), r, &app.cam, reach(app), p.bg, app.section.map(|(axis, at, flip)| {
             let side = if flip { 1.0 } else { -1.0 };
             // The half that is nearer in the usual view goes away.
             (DVec3::AXES[axis] * side, at * side)
         }));
-        ui.painter().image(id, r, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
         app.renderer = Some(g);
     } else {
         ui.painter().rect_filled(r, 0.0, p.bg);

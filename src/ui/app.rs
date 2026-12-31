@@ -9,7 +9,7 @@ use crate::expr::Num;
 use crate::geom::{DVec2, DVec3, Edge, FaceId, Frame, Solid, feature_of};
 use crate::io;
 use crate::model::*;
-use crate::view::{Camera, Renderer};
+use crate::view::{Camera, Draws};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -122,7 +122,7 @@ pub struct App {
     pub cam: Camera,
     pub cam_goal: Option<Camera>,
     pub fit: bool,
-    pub renderer: Option<Renderer>,
+    pub renderer: Option<Box<dyn Draws>>,
     /// Shows the inside: the axis of the cut, where it is, and whether the other half is shown.
     pub section: Option<(usize, f64, bool)>,
 

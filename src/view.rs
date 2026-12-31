@@ -1,7 +1,7 @@
 //! The 3D view: a camera, and drawing solids and lines on the graphics card into a picture.
 
 use crate::geom::DVec3;
-use eframe::egui::{Color32, Pos2, Rect, TextureId, Vec2, vec2};
+use eframe::egui::{Color32, Painter, Pos2, Rect, TextureId, Vec2, vec2};
 use eframe::egui_wgpu::RenderState;
 use eframe::wgpu;
 
@@ -94,7 +94,7 @@ impl Camera {
     }
     /// The matrix for the graphics card, by columns, for points relative to the target.
     /// `size` is how far the farthest thing is from the target.
-    fn matrix(&self, aspect: f64, size: f64) -> [[f32; 4]; 4] {
+    pub(crate) fn matrix(&self, aspect: f64, size: f64) -> [[f32; 4]; 4] {
         let [x, y, z] = self.axes();
         let (sy, sx) = (2.0 / self.height, 2.0 / self.height / aspect);
         // Depth goes from 0 in front to 1 behind. With perspective, w grows with the distance.
@@ -109,6 +109,14 @@ impl Camera {
         };
         let col = |i: usize| [(x[i] * sx) as f32, (y[i] * sy) as f32, (z[i] * a) as f32, (z[i] * w) as f32];
         [col(0), col(1), col(2), [0.0, 0.0, b as f32, 1.0]]
+    }
+    /// Lines are drawn a little in front of the faces they lie on.
+    pub(crate) fn front(&self, reach: f64) -> f32 {
+        if self.perspective { 3e-4 } else { (self.height / reach * 1.5e-3).min(0.01) as f32 }
+    }
+    /// The plane of a section, seen from the target like everything on the graphics card.
+    pub(crate) fn cut(&self, cut: Option<(DVec3, f64)>) -> [f32; 4] {
+        cut.map_or([0.0, 0.0, 0.0, 1.0], |(n, d)| [n.x as f32, n.y as f32, n.z as f32, (d - n.dot(self.target)) as f32])
     }
 }
 
@@ -178,6 +186,26 @@ const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const SAMPLES: u32 = 4;
 
+/// Draws solids and lines, with wgpu or (`view_gl.rs`) WebGL.
+pub trait Draws {
+    fn set_mesh(&mut self, v: &[Vertex]);
+    fn set_lines(&mut self, v: &[Line]);
+    /// Draws everything. `reach` is how far the farthest thing is from the target of the camera.
+    /// `cut`: only what is behind this plane is drawn, given by its direction and place.
+    fn paint(&mut self, p: &Painter, r: Rect, cam: &Camera, reach: f64, back: Color32, cut: Option<(DVec3, f64)>);
+}
+/// With what the window is drawn with.
+pub fn renderer(cc: &eframe::CreationContext) -> Option<Box<dyn Draws>> {
+    if let Some(s) = &cc.wgpu_render_state {
+        return Some(Box::new(Renderer::new(s)));
+    }
+    #[cfg(target_arch = "wasm32")]
+    if cc.gl.is_some() {
+        return Some(Box::new(crate::view_gl::Renderer::default()));
+    }
+    None
+}
+
 struct Buffer {
     data: Option<wgpu::Buffer>,
     room: u64,
@@ -241,16 +269,7 @@ impl Renderer {
         }
         b.count = (bytes.len() / each) as u32;
     }
-    pub fn set_mesh(&mut self, v: &[Vertex]) {
-        Self::fill(&self.gpu, &mut self.mesh, bytemuck::cast_slice(v), 28);
-    }
-    pub fn set_lines(&mut self, v: &[Line]) {
-        Self::fill(&self.gpu, &mut self.lines, bytemuck::cast_slice(v), 32);
-    }
-
-    /// Draws everything. `size` is how far the farthest thing is from the target of the camera.
-    /// `cut`: only what is behind this plane is drawn, given by its direction and place.
-    pub fn draw(&mut self, cam: &Camera, size: Vec2, scale: f32, reach: f64, back: Color32, cut: Option<(DVec3, f64)>) -> TextureId {
+    fn draw(&mut self, cam: &Camera, size: Vec2, scale: f32, reach: f64, back: Color32, cut: Option<(DVec3, f64)>) -> TextureId {
         let d = &self.gpu.device;
         let most = d.limits().max_texture_dimension_2d;
         let px = [size.x, size.y].map(|s| ((s * scale).round() as u32).clamp(1, most));
@@ -271,10 +290,7 @@ impl Renderer {
         let v3 = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32, 0.0];
         let [x, y, z] = cam.axes();
         let m = cam.matrix(px[0] as f64 / px[1] as f64, reach);
-        // Lines are drawn a little in front of the faces they lie on.
-        let front = if cam.perspective { 3e-4 } else { (cam.height / reach * 1.5e-3).min(0.01) as f32 };
-        // Everything on the graphics card is seen from the target.
-        let cut = cut.map_or([0.0, 0.0, 0.0, 1.0], |(n, d)| [n.x as f32, n.y as f32, n.z as f32, (d - n.dot(cam.target)) as f32]);
+        let (front, cut) = (cam.front(reach), cam.cut(cut));
         let u = [m[0], m[1], m[2], m[3], v3(cam.target), v3(x), v3(y), v3(z), [px[0] as f32, px[1] as f32, front, 0.0], cut];
         self.gpu.queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&u));
         let [color, depth, out] = &self.target.as_ref().unwrap().1;
@@ -301,6 +317,18 @@ impl Renderer {
         }
         self.gpu.queue.submit([e.finish()]);
         self.id.unwrap()
+    }
+}
+impl Draws for Renderer {
+    fn set_mesh(&mut self, v: &[Vertex]) {
+        Self::fill(&self.gpu, &mut self.mesh, bytemuck::cast_slice(v), 28);
+    }
+    fn set_lines(&mut self, v: &[Line]) {
+        Self::fill(&self.gpu, &mut self.lines, bytemuck::cast_slice(v), 32);
+    }
+    fn paint(&mut self, p: &Painter, r: Rect, cam: &Camera, reach: f64, back: Color32, cut: Option<(DVec3, f64)>) {
+        let id = self.draw(cam, r.size(), p.ctx().pixels_per_point(), reach, back, cut);
+        p.image(id, r, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
     }
 }
 impl Drop for Renderer {

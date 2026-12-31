@@ -32,7 +32,7 @@ impl Gui {
         ctx.set_fonts(hexa_ui::fonts());
         hexa_ui::install(ctx, &hexa_ui::CAD);
         hexa_ui::motion(ctx, app.animated());
-        app.renderer = cc.wgpu_render_state.as_ref().map(crate::view::Renderer::new);
+        app.renderer = crate::view::renderer(cc);
         Gui { app, title: String::new(), dark: None, presses: 0, features: 0 }
     }
 
