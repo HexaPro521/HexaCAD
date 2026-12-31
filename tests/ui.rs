@@ -339,3 +339,42 @@ fn looks_inside() {
     press(&mut h, "Close");
     assert_eq!(app(&mut h).section, None);
 }
+
+#[test]
+fn commands_are_found_by_name() {
+    let mut h = start();
+    let type_in = |h: &mut H, t: &str| {
+        key(h, Modifiers::COMMAND, Key::K);
+        h.event(Event::Text(t.into()));
+        h.run_steps(3);
+    };
+    // "ball" is not its name, but stands in what it does.
+    type_in(&mut h, "ball");
+    shot(&mut h, "search");
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(app(&mut h).dialog, Dialog::None);
+    assert!(matches!(app(&mut h).doc.features[0].kind, Kind::Sphere { .. }));
+    // Digits and letters go into the field, not to the view or the tools.
+    type_in(&mut h, "view: top");
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(app(&mut h).cam_goal.is_some() || app(&mut h).cam.pitch > 1.5);
+    type_in(&mut h, "extrude");
+    key(&mut h, Modifiers::NONE, Key::ArrowDown);
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(app(&mut h).sketch.is_some());
+    // In a sketch there are other tools.
+    type_in(&mut h, "rect");
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(app(&mut h).sketch.as_ref().unwrap().tool == hexacad::ui::app::Tool::Rect);
+    type_in(&mut h, "zzzz");
+    h.get_by_label("Nothing has this name.");
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    assert_eq!(app(&mut h).dialog, Dialog::None);
+    h.set_size(vec2(390.0, 800.0));
+    h.run_steps(6);
+    app(&mut h).end_sketch();
+    app(&mut h).dialog = Dialog::Search;
+    h.run_steps(3);
+    assert!(h.query_all_by_label("Box").count() > 0);
+    shot(&mut h, "phone-search");
+}

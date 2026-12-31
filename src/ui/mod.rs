@@ -5,6 +5,7 @@ pub mod dialogs;
 pub mod gpu;
 pub mod motion;
 pub mod panels;
+mod search;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod recovery;
 pub mod theme;
@@ -173,6 +174,9 @@ fn keys(app: &mut App, ctx: &egui::Context) {
     }
     if hit(ctrl, Key::E) {
         app.export("stl");
+    }
+    if hit(ctrl, Key::K) {
+        app.dialog = dialogs::Dialog::Search;
     }
     if hit(Modifiers::NONE, Key::F1) {
         app.dialog = dialogs::Dialog::Help;

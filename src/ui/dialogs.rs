@@ -18,6 +18,8 @@ pub enum Dialog {
     Unsaved(Next),
     Recover(Vec<PathBuf>),
     Help,
+    /// Every command, by its name.
+    Search,
 }
 
 const HELP: &[(&str, &str)] = &[
@@ -34,6 +36,7 @@ const HELP: &[(&str, &str)] = &[
     ("Edit a sketch", "Double-click it in the list"),
     ("Finish a line sketch", "Enter, or click the first corner"),
     ("Draw without the grid", "Hold Alt"),
+    ("Search all commands", "Ctrl+K"),
     ("Undo, redo", "Ctrl+Z, Ctrl+Y"),
     ("Duplicate, delete", "Ctrl+D, Delete"),
     ("New, open, save, save as", "Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S"),
@@ -75,6 +78,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 });
             }
             Dialog::Recover(files) => recover(app, ui, files),
+            Dialog::Search => {
+                super::search::show(app, ui);
+            }
             Dialog::Help => {
                 ui.heading("Mouse and keys");
                 ui.add_space(4.0);
@@ -102,9 +108,13 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             Dialog::None => {}
         }
     });
+    if app.dialog != Dialog::Search {
+        super::search::forget(ctx);
+    }
     // Left work must be kept or thrown away on purpose.
     if r.should_close() && app.dialog == d && !matches!(d, Dialog::Recover(_)) {
         app.dialog = Dialog::None;
+        super::search::forget(ctx);
     }
 }
 

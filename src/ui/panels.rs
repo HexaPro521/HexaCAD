@@ -96,6 +96,9 @@ pub fn menu(app: &mut App, ui: &mut Ui) {
             }
         });
         ui.menu_button("Help", |ui| {
+            if item(ui, true, "Search all commands", "Ctrl+K") {
+                app.dialog = Dialog::Search;
+            }
             if item(ui, true, "Mouse and keys", "F1") {
                 app.dialog = Dialog::Help;
             }
@@ -768,7 +771,16 @@ pub fn status(app: &mut App, ui: &mut Ui) {
             _ if hexa_ui::touched(ui.ctx()) => RichText::new("One finger turns, two fingers move and zoom.").weak(),
             _ => RichText::new("Right button turns the view, middle button moves it, the wheel zooms.").weak(),
         };
+        // On a phone there is room for one thing: what is wrong, or else what to do.
+        if app.narrow && !app.builder.errors().is_empty() && app.toast.is_none() {
+            let n = app.builder.errors().len();
+            ui.label(RichText::new(if n == 1 { "1 feature does not work".to_string() } else { format!("{n} features do not work") }).small().color(ui.visuals().error_fg_color));
+            return;
+        }
         ui.add(egui::Label::new(t.small()).truncate());
+        if app.narrow {
+            return;
+        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let small = |t: String| RichText::new(t).small().weak();
             if app.settings.grid {
