@@ -467,3 +467,33 @@ fn text_on_a_face() {
     let holes = app(&mut h).doc.get(id).unwrap().kind.sketch().unwrap().1.iter().filter(|s| s.hole).count();
     assert_eq!(holes, 4);
 }
+
+#[test]
+fn a_screw_and_its_hole() {
+    let mut h = start();
+    h.get_all_by_label("Box").next().unwrap().click();
+    h.run_steps(4);
+    let block = volume(&mut h);
+    app(&mut h).fit = true;
+    h.run_steps(3);
+    let p = at(&mut h, [5.0, 3.0, 20.0]);
+    click(&mut h, p, Modifiers::NONE);
+    press(&mut h, "Thread");
+    press(&mut h, "Hole with a thread");
+    h.run_steps(4);
+    let gone = block - volume(&mut h);
+    // Between the rods with the smallest and the largest diameter, 15 mm deep.
+    assert!(gone > PI * 4.3 * 4.3 * 15.0 && gone < PI * 5.2 * 5.2 * 15.0, "{gone}");
+    assert!(app(&mut h).builder.errors().is_empty());
+    shot(&mut h, "thread_hole");
+    app(&mut h).deselect();
+    app(&mut h).faces.clear();
+    app(&mut h).add_thread(false);
+    let id = app(&mut h).feature.unwrap();
+    let f = app(&mut h).doc.get_mut(id).unwrap();
+    (f.op, f.at[0]) = (hexacad::model::Op::New, 30.0.into());
+    app(&mut h).fit = true;
+    h.run_steps(5);
+    shot(&mut h, "thread_rod");
+    assert_eq!(app(&mut h).builder.bodies().len(), 2);
+}

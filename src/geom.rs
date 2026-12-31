@@ -200,6 +200,62 @@ pub fn prism(o: Outline, z0: f64, z1: f64) -> Result<Solid, String> {
     Ok(s)
 }
 
+/// A rod with a metric screw thread (60 degrees, right-handed) of radius `r` from Z = 0 to `h`.
+/// Faces: 0 and 1 below and above, then the crest, a flank, the root and the other flank.
+pub fn thread(r: f64, pitch: f64, h: f64) -> Result<Solid, String> {
+    let root = r - pitch * 5.0 / 16.0 * 3f64.sqrt();
+    if root < r * 0.3 {
+        return Err("the pitch is too large for this diameter".into());
+    }
+    if h / pitch > 200.0 {
+        return Err("this thread has more than 200 turns".into());
+    }
+    // Where each part of a turn begins, and how far from the axis.
+    let parts = [(0.0, r), (1.0 / 8.0, r), (7.0 / 16.0, root), (11.0 / 16.0, root), (1.0, r)];
+    let far = |t: f64| {
+        let t = t.rem_euclid(1.0);
+        let i = (1..4).rev().find(|i| parts[*i].0 <= t).unwrap_or(0);
+        let ((a, p), (b, q)) = (parts[i], parts[i + 1]);
+        p + (q - p) * (t - a) / (b - a)
+    };
+    let steps = pieces(r).max(32);
+    let rows = ((h / pitch).ceil() as usize + 2) * 4;
+    let mut s = Solid::default();
+    let mut known: HashMap<[i64; 3], u32> = HashMap::new();
+    let mut point = |s: &mut Solid, p: DVec3| *known.entry([p.x, p.y, p.z].map(|v| (v * 1e7).round() as i64)).or_insert_with(|| {
+        s.pos.push(p);
+        s.pos.len() as u32 - 1
+    });
+    // One column of points for each step around, the last one on top of the first.
+    let columns: Vec<Vec<u32>> = (0..=steps).map(|i| {
+        let turn = i as f64 / steps as f64;
+        let (sin, cos) = (TAU * (i % steps) as f64 / steps as f64).sin_cos();
+        (0..=rows).map(|j| {
+            let z = (pitch * ((j / 4) as f64 - 1.0 + parts[j % 4].0 + turn)).clamp(0.0, h);
+            // Close to the ends it is cut off flat.
+            let z = if z < 1e-6 { 0.0 } else if h - z < 1e-6 { h } else { z };
+            let x = far(z / pitch - turn + 1e-12);
+            point(&mut s, DVec3::new(x * cos, x * sin, z))
+        }).collect()
+    }).collect();
+    for c in columns.windows(2) {
+        for j in 0..rows {
+            let (a, b, up, over) = (c[0][j], c[1][j], c[1][j + 1], c[0][j + 1]);
+            for t in [[a, b, up], [a, up, over]] {
+                if t[0] != t[1] && t[1] != t[2] && t[2] != t[0] {
+                    s.add(t, 2 + (j % 4) as u64);
+                }
+            }
+        }
+    }
+    let (low, high) = (point(&mut s, DVec3::ZERO), point(&mut s, DVec3::Z * h));
+    for c in columns.windows(2) {
+        s.add([low, c[1][0], c[0][0]], 0);
+        s.add([high, c[0][rows], c[1][rows]], 1);
+    }
+    Ok(s)
+}
+
 /// An outline of distance from the axis and height, turned around the Z axis by `angle` in
 /// degrees. Faces: 0 and 1 where it starts and ends, then those of the outline.
 pub fn revolve(o: Outline, angle: f64) -> Result<Solid, String> {
@@ -871,6 +927,21 @@ mod tests {
         let two = c.combine(&cube(10.0).moved(|p| p + DVec3::X * 10.0), Combine::Add).unwrap();
         closed(&two);
         near(two.area(), 1000.0, 1e-9);
+    }
+
+    #[test]
+    fn threads_are_closed_and_have_their_volume() {
+        for (r, p, h) in [(5.0, 1.5, 20.0), (1.5, 0.5, 6.0), (10.0, 2.5, 1.0), (4.0, 1.25, 1.25), (4.0, 1.25, 7.3), (3.0, 1.0, 0.2)] {
+            let s = thread(r, p, h).unwrap();
+            closed(&s);
+            // The mean of the area over one turn.
+            let root = r - p * 5.0 / 16.0 * 3f64.sqrt();
+            let area = PI * (r * r / 8.0 + root * root / 4.0 + (r * r + r * root + root * root) / 3.0 * 5.0 / 8.0);
+            assert!((s.volume() / (area * h) - 1.0).abs() < 0.01, "{r} {p} {h}: {} {}", s.volume(), area * h);
+            let (a, b) = s.bounds().unwrap();
+            assert!((b.z - a.z - h).abs() < 1e-9 && b.x <= r + 1e-9);
+        }
+        assert!(thread(1.0, 2.0, 5.0).is_err() && thread(5.0, 0.01, 50.0).is_err());
     }
 
     #[test]

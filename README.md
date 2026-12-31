@@ -13,6 +13,7 @@ The program is `target/release/hexacad.exe`. The website is built with `web/buil
 ## What it does
 
 - **Solids**: box, cylinder, cone, sphere, ring.
+- **Screw threads**: metric, from M3 to M36 or in your own size, on rods and in holes, with a gap for 3D printing.
 - **Sketches**: rectangles, circles, polygons, slots and lines with rounded corners, on a plane or on a flat face.
   Extrude them, also through everything, or revolve them. A shape drawn inside another one becomes a hole.
 - **Text**: letters raised on a flat face, cut into it, or as a body of their own, in two weights.

@@ -414,6 +414,18 @@ impl App {
             f.at = [p.x.round().into(), p.y.round().into(), p.z.into()];
         }
     }
+    /// A threaded rod, or a hole with a thread: down into the chosen face if it looks up.
+    pub fn add_thread(&mut self, hole: bool) {
+        let up = self.flat_face().is_some_and(|(_, f)| f.z.z > 0.999);
+        self.add_solid(Kind::thread(hole));
+        let Some(f) = self.feature.and_then(|id| self.doc.get_mut(id)).filter(|_| hole) else { return };
+        f.op = Op::Cut;
+        if up && let Some(z) = f.at[2].plain() {
+            f.at[2] = (z - 15.0).into();
+        } else if !up {
+            self.say("The hole goes where its position is. Click a face on top first to put it there.");
+        }
+    }
     pub fn add_sketch(&mut self, plane: Plane, revolve: bool) {
         let kind = if revolve { Kind::Revolve { plane, shapes: vec![], angle: 360.0.into(), flat: false } } else { Kind::extrude(plane) };
         let id = self.add(kind);

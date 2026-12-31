@@ -97,6 +97,22 @@ pub enum Head {
     Sink,
 }
 
+/// Usual metric threads: name, diameter and pitch.
+pub const THREADS: [(&str, f64, f64); 12] = [
+    ("M3", 3.0, 0.5),
+    ("M4", 4.0, 0.7),
+    ("M5", 5.0, 0.8),
+    ("M6", 6.0, 1.0),
+    ("M8", 8.0, 1.25),
+    ("M10", 10.0, 1.5),
+    ("M12", 12.0, 1.75),
+    ("M16", 16.0, 2.0),
+    ("M20", 20.0, 2.5),
+    ("M24", 24.0, 3.0),
+    ("M30", 30.0, 3.5),
+    ("M36", 36.0, 4.0),
+];
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Kind {
     Box { size: [Num; 3], round: Num },
@@ -104,6 +120,8 @@ pub enum Kind {
     Cylinder { d: Num, top: Num, h: Num },
     Sphere { d: Num },
     Ring { d: Num, thick: Num },
+    /// A metric screw thread. `gap` makes it larger all around, for holes that a screw should fit in.
+    Thread { d: Num, pitch: Num, h: Num, gap: Num },
     Extrude { plane: Plane, shapes: Vec<Shape>, depth: Num, flip: bool, both: bool, through: bool },
     /// Around the vertical axis of the sketch, or the horizontal one.
     Revolve { plane: Plane, shapes: Vec<Shape>, angle: Num, flat: bool },
@@ -145,6 +163,10 @@ impl Kind {
     pub fn cylinder() -> Kind {
         Kind::Cylinder { d: 20.0.into(), top: Num::default(), h: 20.0.into() }
     }
+    /// For a screw, or for a hole that it fits in after 3D printing.
+    pub fn thread(hole: bool) -> Kind {
+        Kind::Thread { d: 10.0.into(), pitch: 1.5.into(), h: 15.0.into(), gap: if hole { 0.2 } else { 0.0 }.into() }
+    }
     pub fn extrude(plane: Plane) -> Kind {
         Kind::Extrude { plane, shapes: vec![], depth: 10.0.into(), flip: false, both: false, through: false }
     }
@@ -155,6 +177,7 @@ impl Kind {
             Kind::Cylinder { .. } => "Cone",
             Kind::Sphere { .. } => "Sphere",
             Kind::Ring { .. } => "Ring",
+            Kind::Thread { .. } => "Thread",
             Kind::Extrude { .. } => "Extrude",
             Kind::Revolve { .. } => "Revolve",
             Kind::Hole { .. } => "Hole",
@@ -170,7 +193,7 @@ impl Kind {
     }
     /// Whether the feature has a position and a rotation of its own.
     pub fn placed(&self) -> bool {
-        matches!(self, Kind::Box { .. } | Kind::Cylinder { .. } | Kind::Sphere { .. } | Kind::Ring { .. } | Kind::Mesh { .. } | Kind::Move { .. })
+        matches!(self, Kind::Box { .. } | Kind::Cylinder { .. } | Kind::Sphere { .. } | Kind::Ring { .. } | Kind::Thread { .. } | Kind::Mesh { .. } | Kind::Move { .. })
     }
     /// Whether it makes a shape that is joined or cut, and that patterns can repeat.
     pub fn is_shape(&self) -> bool {
@@ -589,6 +612,10 @@ impl State {
                     o.push(DVec2::new(if i == 0 || i == n { 0.0 } else { c * r }, s * r), 0);
                 }
                 placed(revolve(o, 360.0)?)
+            }
+            Kind::Thread { d, pitch, h, gap } => {
+                let r = positive(d, v, "diameter")? / 2.0 + named(gap.get(v), "gap")?;
+                placed(thread(r, positive(pitch, v, "pitch")?, positive(h, v, "length")?)?)
             }
             Kind::Ring { d, thick } => {
                 let (r, t) = (positive(d, v, "diameter")? / 2.0, positive(thick, v, "thickness")? / 2.0);

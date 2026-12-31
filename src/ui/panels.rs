@@ -188,6 +188,15 @@ pub fn toolbar(app: &mut App, ui: &mut Ui) {
                 app.add_solid(kind);
             }
         }
+        let r = tile(ui, "Thread", "Thread", "A metric screw thread, outside or in a hole", false);
+        Popup::menu(&r).show(|ui| {
+            if ui.button("Rod with a thread").clicked() {
+                app.add_thread(false);
+            }
+            if ui.button("Hole with a thread").on_hover_text("Goes down into the chosen face").clicked() {
+                app.add_thread(true);
+            }
+        });
         ui.separator();
         for (name, tip, revolve) in [("Extrude", "Draw a sketch and give it a depth. On a chosen flat face, or on a plane.", false), ("Revolve", "Draw a sketch and turn it around an axis", true)] {
             let r = tile(ui, name, name, tip, false);
@@ -583,6 +592,23 @@ fn feature(app: &mut App, ui: &mut Ui, id: u64) {
             Kind::Ring { d, thick } => {
                 num(ui, v, "Diameter", d);
                 num(ui, v, "Thickness", thick);
+            }
+            Kind::Thread { d, pitch, h, gap } => {
+                let now = (d.get(v).unwrap_or(0.0), pitch.get(v).unwrap_or(0.0));
+                let size = model::THREADS.iter().position(|t| (t.1, t.2) == now).unwrap_or(99);
+                let mut new = size;
+                let mut all: Vec<(usize, &str)> = model::THREADS.iter().enumerate().map(|(i, t)| (i, t.0)).collect();
+                if size == 99 {
+                    all.push((99, "Own"));
+                }
+                if pick(ui, "Size", &mut new, &all) && let Some(t) = model::THREADS.get(new) {
+                    (*d, *pitch) = (t.1.into(), t.2.into());
+                }
+                num(ui, v, "Diameter", d);
+                num(ui, v, "Pitch", pitch);
+                num(ui, v, "Length", h);
+                num(ui, v, "Gap", gap);
+                ui.label(RichText::new("The gap makes it larger all around. A printed hole needs about 0.2 mm, so that a screw fits.").weak().small());
             }
             Kind::Extrude { plane, depth, flip, both, through, .. } => {
                 edit = primary(ui, &CAD, "Edit sketch").clicked();

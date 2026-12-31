@@ -34,6 +34,8 @@ fn all(app: &App) -> Vec<Command> {
         add(true, "Cone", "A new body, with or without a tip", "", "Cone", Box::new(|a| a.add_solid(Kind::Cylinder { d: 20.0.into(), top: 0.0.into(), h: 20.0.into() })));
         add(true, "Sphere", "Ball: a new body", "", "Sphere", Box::new(|a| a.add_solid(Kind::Sphere { d: 20.0.into() })));
         add(true, "Ring", "Torus: a new body with a round cross-section", "", "Ring", Box::new(|a| a.add_solid(Kind::Ring { d: 30.0.into(), thick: 6.0.into() })));
+        add(true, "Rod with a thread", "Metric screw, bolt: a new body", "", "Thread", Box::new(|a| a.add_thread(false)));
+        add(true, "Hole with a thread", "Metric nut: cut down into the chosen face", "", "Thread", Box::new(|a| a.add_thread(true)));
         for (revolve, name, tip) in [(false, "Extrude", "Draw a sketch and give it a depth"), (true, "Revolve", "Draw a sketch and turn it around an axis")] {
             if let Some((f, _)) = app.flat_face() {
                 add(true, &format!("{name} on the chosen face"), tip, if revolve { "" } else { "S" }, name, Box::new(move |a| a.add_sketch(Plane::Face(f), revolve)));
