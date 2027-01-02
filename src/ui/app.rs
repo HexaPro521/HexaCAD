@@ -711,7 +711,7 @@ impl App {
     /// A file that was dropped or picked: a document, a mesh or a drawing.
     pub fn arrive(&mut self, p: &Path, ask: bool) {
         match io::extension(p).as_str() {
-            "stl" | "obj" => self.import(p),
+            e if io::MESHES.contains(&e) => self.import(p),
             "svg" => self.import_drawing(p),
             _ if ask => self.guard(Next::Open(Some(p.into()))),
             _ => self.open(p),
@@ -720,12 +720,12 @@ impl App {
     pub fn ask_open(&mut self, mesh: bool) {
         #[cfg(target_arch = "wasm32")]
         {
-            self.pick = Some(if mesh { ".stl,.obj,.svg" } else { ".hexacad" });
+            self.pick = Some(if mesh { ".stl,.obj,.3mf,.ply,.off,.svg" } else { ".hexacad" });
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
             let d = rfd::FileDialog::new();
-            let d = if mesh { d.add_filter("Meshes and drawings", &["stl", "obj", "svg"]) } else { d.add_filter("HexaCAD models", &[io::EXT]) };
+            let d = if mesh { d.add_filter("Meshes and drawings", &["stl", "obj", "3mf", "ply", "off", "svg"]) } else { d.add_filter("HexaCAD models", &[io::EXT]) };
             if let Some(p) = d.pick_file() {
                 if mesh { self.arrive(&p, false) } else { self.open(&p) }
             }

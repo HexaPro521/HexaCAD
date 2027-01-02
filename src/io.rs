@@ -142,7 +142,9 @@ fn flat_faces(s: &Solid) -> Vec<u64> {
     if next > 0xFF0 { vec![0; s.tri.len()] } else { face }
 }
 
-/// Reads STL or OBJ.
+/// What `import` reads.
+pub const MESHES: [&str; 5] = ["stl", "obj", "3mf", "ply", "off"];
+/// Reads a mesh. The name says what kind it is.
 pub fn import(name: &str, b: &[u8]) -> Result<Solid, String> {
     let three = |l: &str| -> Option<DVec3> {
         let mut i = l.split_whitespace().map(|x| x.parse::<f64>());
@@ -179,8 +181,157 @@ pub fn import(name: &str, b: &[u8]) -> Result<Solid, String> {
             }
             weld(tris)
         }
-        _ => Err("Only STL and OBJ files can be imported.".into()),
+        "off" => {
+            let text = String::from_utf8_lossy(b);
+            let mut w = text.lines().map(|l| l.split('#').next().unwrap_or("")).flat_map(str::split_whitespace).peekable();
+            if w.peek().is_some_and(|t| t.ends_with("OFF")) {
+                w.next();
+            }
+            let mut n = || w.next().and_then(|t| t.parse::<f64>().ok()).ok_or("This OFF file is damaged.");
+            let (points, faces) = (n()? as usize, n()? as usize);
+            n()?;
+            let mut vs = vec![];
+            for _ in 0..points {
+                vs.push(DVec3::new(n()?, n()?, n()?));
+            }
+            // Colours can follow the numbers of a face, so faces are read line by line.
+            let lines = text.lines().map(|l| l.split('#').next().unwrap_or("").trim()).filter(|l| !l.is_empty());
+            let skip = lines.clone().take_while(|l| l.ends_with("OFF")).count() + 1 + points;
+            let mut tris = vec![];
+            for l in lines.skip(skip).take(faces) {
+                let i: Vec<usize> = l.split_whitespace().map_while(|t| t.parse().ok()).collect();
+                let f: Vec<DVec3> = i.iter().skip(1).take(i.first().copied().unwrap_or(0)).filter_map(|i| vs.get(*i).copied()).collect();
+                tris.extend((2..f.len()).map(|i| [f[0], f[i - 1], f[i]]));
+            }
+            weld(tris)
+        }
+        "ply" => weld(ply(b).ok_or("This PLY file cannot be read.")?),
+        "3mf" => weld(from_3mf(b)?),
+        _ => Err("Only STL, OBJ, 3MF, PLY and OFF files can be imported.".into()),
     }
+}
+
+/// PLY, as 3D scanners write it: text, or numbers in either order of bytes.
+fn ply(b: &[u8]) -> Option<Vec<[DVec3; 3]>> {
+    let end = b.windows(10).position(|w| w == b"end_header")?;
+    let body = end + 10 + b[end + 10..].iter().position(|c| *c == b'\n')? + 1;
+    let head = std::str::from_utf8(&b[..end]).ok()?;
+    // Each element: its name, how many, and its properties as (list length, kind, name).
+    let mut all: Vec<(&str, usize, Vec<(Option<&str>, &str, &str)>)> = vec![];
+    let mut form = "";
+    for l in head.lines() {
+        let w: Vec<&str> = l.split_whitespace().collect();
+        match w[..] {
+            ["format", f, ..] => form = f,
+            ["element", name, n] => all.push((name, n.parse().ok()?, vec![])),
+            ["property", "list", n, k, name] => all.last_mut()?.2.push((Some(n), k, name)),
+            ["property", k, name] => all.last_mut()?.2.push((None, k, name)),
+            _ => {}
+        }
+    }
+    let mut at = body;
+    let mut next = |kind: &str| -> Option<f64> {
+        if form == "ascii" {
+            at += b[at..].iter().position(|c| !c.is_ascii_whitespace())?;
+            let n = b[at..].iter().position(|c| c.is_ascii_whitespace()).unwrap_or(b.len() - at);
+            at += n;
+            return std::str::from_utf8(&b[at - n..at]).ok()?.parse().ok();
+        }
+        let n = match kind { "char" | "uchar" | "int8" | "uint8" => 1, "short" | "ushort" | "int16" | "uint16" => 2, "double" | "float64" => 8, _ => 4 };
+        let mut v = [0; 8];
+        v[..n].copy_from_slice(b.get(at..at + n)?);
+        at += n;
+        if form.contains("big") {
+            v[..n].reverse();
+        }
+        let u = u64::from_le_bytes(v);
+        Some(match kind {
+            "char" | "int8" => u as i8 as f64,
+            "short" | "int16" => u as i16 as f64,
+            "int" | "int32" => u as i32 as f64,
+            "float" | "float32" => f32::from_bits(u as u32) as f64,
+            "double" | "float64" => f64::from_bits(u),
+            _ => u as f64,
+        })
+    };
+    let (mut vs, mut tris) = (vec![], vec![]);
+    for (name, n, props) in &all {
+        for _ in 0..*n {
+            let mut p = DVec3::ZERO;
+            for (list, kind, what) in props {
+                match list {
+                    Some(l) => {
+                        let mut f = vec![];
+                        for _ in 0..next(l)? as usize {
+                            f.push(next(kind)?);
+                        }
+                        if *name == "face" && what.starts_with("vertex_ind") {
+                            let f: Vec<DVec3> = f.iter().filter_map(|i| vs.get(*i as usize).copied()).collect();
+                            tris.extend((2..f.len()).map(|i| [f[0], f[i - 1], f[i]]));
+                        }
+                    }
+                    None => {
+                        let v = next(kind)?;
+                        match *what { "x" => p.x = v, "y" => p.y = v, "z" => p.z = v, _ => {} }
+                    }
+                }
+            }
+            if *name == "vertex" {
+                vs.push(p);
+            }
+        }
+    }
+    Some(tris)
+}
+/// 3MF, with its parts where the file puts them.
+fn from_3mf(b: &[u8]) -> Result<Vec<[DVec3; 3]>, String> {
+    use glam::{DAffine3, DMat3};
+    let bad = || "This is not a 3MF file, or it is damaged.".to_string();
+    let mut z = zip::ZipArchive::new(Cursor::new(b)).map_err(|_| bad())?;
+    let names: Vec<String> = z.file_names().flatten().map(|n| n.into_owned()).filter(|n| n.to_lowercase().ends_with(".model")).collect();
+    let mut texts = HashMap::new();
+    for n in names {
+        let mut t = String::new();
+        z.by_name(&n).map_err(|_| bad())?.take(1 << 30).read_to_string(&mut t).map_err(|_| bad())?;
+        texts.insert(format!("/{}", n.trim_start_matches('/')), t);
+    }
+    let docs: HashMap<&str, roxmltree::Document> = texts.iter().filter_map(|(n, t)| Some((n.as_str(), roxmltree::Document::parse_with_options(t, roxmltree::ParsingOptions { nodes_limit: u32::MAX, ..Default::default() }).ok()?))).collect();
+    let root = docs.keys().copied().find(|n| n.eq_ignore_ascii_case("/3D/3dmodel.model")).or(docs.keys().copied().next()).ok_or_else(bad)?;
+    let scale = match docs[root].root_element().attribute("unit") { Some("micron") => 0.001, Some("centimeter") => 10.0, Some("inch") => 25.4, Some("foot") => 304.8, Some("meter") => 1000.0, _ => 1.0 };
+    let place = |n: &roxmltree::Node| {
+        let v: Vec<f64> = n.attribute("transform").unwrap_or("").split_whitespace().filter_map(|x| x.parse().ok()).collect();
+        if v.len() == 12 { DAffine3 { matrix3: DMat3::from_cols_slice(&v[..9]), translation: DVec3::from_slice(&v[9..]) } } else { DAffine3::IDENTITY }
+    };
+    let mut out = vec![];
+    // File, object, place and depth.
+    let mut todo: Vec<(&str, &str, DAffine3, u32)> = vec![];
+    for i in docs[root].descendants().filter(|n| n.tag_name().name() == "item") {
+        let file = i.attributes().find(|a| a.name() == "path").map_or(root, |a| a.value());
+        todo.push((file, i.attribute("objectid").unwrap_or(""), place(&i), 0));
+    }
+    while let Some((file, id, at, deep)) = todo.pop() {
+        let Some(o) = docs.get(file).and_then(|d| d.descendants().find(|n| n.tag_name().name() == "object" && n.attribute("id") == Some(id))) else { continue };
+        for c in o.children() {
+            match c.tag_name().name() {
+                "components" if deep < 16 && todo.len() < 10_000 => {
+                    for p in c.children().filter(|n| n.tag_name().name() == "component") {
+                        let f = p.attributes().find(|a| a.name() == "path").map_or(file, |a| a.value());
+                        todo.push((f, p.attribute("objectid").unwrap_or(""), at * place(&p), deep + 1));
+                    }
+                }
+                "mesh" => {
+                    let n = |t: &roxmltree::Node, k: &str| t.attribute(k).and_then(|v| v.trim().parse::<f64>().ok());
+                    let vs: Vec<DVec3> = c.descendants().filter(|n| n.tag_name().name() == "vertex").map(|t| at.transform_point3(DVec3::new(n(&t, "x").unwrap_or(0.0), n(&t, "y").unwrap_or(0.0), n(&t, "z").unwrap_or(0.0))) * scale).collect();
+                    out.extend(c.descendants().filter(|n| n.tag_name().name() == "triangle").filter_map(|t| {
+                        let p = |k| vs.get(n(&t, k)? as usize).copied();
+                        Some([p("v1")?, p("v2")?, p("v3")?])
+                    }));
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Writes bodies in the format that the extension names.
@@ -318,7 +469,7 @@ mod tests {
     fn meshes_survive_a_round_trip() {
         let (_, b) = sample();
         let want = b.bodies()[0].solid.volume();
-        for ext in ["stl", "obj"] {
+        for ext in ["stl", "obj", "3mf"] {
             let s = import(&format!("a.{ext}"), &export(ext, b.bodies()).unwrap()).unwrap();
             assert!((s.volume() - want).abs() < 1e-3 * want, "{ext}");
             assert!(s.plane(s.face[0]).is_some());
@@ -329,6 +480,23 @@ mod tests {
         assert_eq!(t.matches("<triangle ").count(), b.bodies()[0].solid.tri.len());
         let text = "solid x\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid";
         assert!(import("a.stl", text.as_bytes()).unwrap_err().contains("closed"));
+        let points = [[0, 0, 0], [3, 0, 0], [0, 3, 0], [0, 0, 3]];
+        let faces = [[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]];
+        let v: String = points.iter().map(|p| format!("{} {} {}\n", p[0], p[1], p[2])).collect();
+        let f: String = faces.iter().map(|p| format!("3 {} {} {}\n", p[0], p[1], p[2])).collect();
+        let off = format!("OFF\n# made by hand\n4 4 0\n{v}{f}");
+        let head = |k: &str| format!("ply\nformat {k} 1.0\nelement vertex 4\nproperty float x\nproperty float y\nproperty float z\nelement face 4\nproperty list uchar int vertex_indices\nend_header\n");
+        let text = head("ascii") + &v + &f;
+        let mut bin = head("binary_big_endian").into_bytes();
+        points.iter().flatten().for_each(|c| bin.extend((*c as f32).to_be_bytes()));
+        faces.iter().for_each(|f| {
+            bin.push(3);
+            f.iter().for_each(|i| bin.extend((*i as i32).to_be_bytes()));
+        });
+        for (name, b) in [("a.off", off.as_bytes()), ("a.ply", text.as_bytes()), ("b.ply", &bin)] {
+            assert!((import(name, b).unwrap().volume() - 4.5).abs() < 1e-6, "{name}");
+            assert!(import(name, &b[..b.len() / 2]).is_err());
+        }
         assert!(import("a.stl", b"").is_err() && import("a.step", b"").is_err());
     }
 }

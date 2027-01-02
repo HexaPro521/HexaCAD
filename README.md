@@ -23,7 +23,7 @@ The program is `target/release/hexacad.exe`. The website is built with `web/buil
 - **History**: every feature stays in the list and can be edited, switched off, moved or deleted. Holes, sketches and
   fillets follow their face or edge when sizes change.
 - **Section**: *View > Section* cuts the picture open along X, Y or Z to look inside; the model stays whole.
-- **Files**: its own `.hexacad`. Imports closed STL and OBJ meshes, and SVG drawings such as logos as a sketch. Exports STL, 3MF and OBJ.
+- **Files**: its own `.hexacad`. Imports closed STL, OBJ, 3MF, PLY and OFF meshes, and SVG drawings such as logos as a sketch. Exports STL, 3MF and OBJ.
 - **Measuring**: click a face or an edge for its size; two of them (Shift) show their distance and angle.
 - **Search**: Ctrl+K finds every command by its name or by what it does, also features of the model.
 - **Safety**: undo for 300 steps, unsaved work is stored every 30 seconds and offered after a crash.
